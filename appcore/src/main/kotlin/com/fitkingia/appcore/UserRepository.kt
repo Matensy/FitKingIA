@@ -22,7 +22,34 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** Programa ativo guardado no user.db, com os ids das sessões (para vincular treinos realizados). */
-data class StoredProgram(val id: Long, val program: Program, val createdAt: LocalDateTime, val kbVersion: String, val sessionIds: Map<String, Long>)
+data class StoredProgram(
+    val id: Long, val program: Program, val createdAt: LocalDateTime, val kbVersion: String, val sessionIds: Map<String, Long>,
+    val meta: ProgramMeta = ProgramMeta.ENGINE,
+)
+
+/** De onde veio o plano: o motor do app, a própria pessoa ou alguém de fora (personal, arquivo, outro app). */
+enum class PlanSource(val label: String) { ENGINE("Gerado pelo app"), CUSTOM("Meu treino"), IMPORTED("Recebido") }
+
+data class ProgramMeta(val source: PlanSource, val name: String? = null, val author: String? = null, val notes: String? = null) {
+    companion object { val ENGINE = ProgramMeta(PlanSource.ENGINE) }
+}
+
+/** Linha da lista "Meus planos". */
+data class ProgramSummary(
+    val id: Long, val name: String, val meta: ProgramMeta, val createdAt: LocalDateTime, val active: Boolean,
+    val sessions: Int, val exercises: Int,
+)
+
+/** Exercício criado pela pessoa (fica no user.db; o app o junta ao banco de conhecimento ao abrir). */
+data class CustomExerciseDef(
+    val id: String, val name: String, val pattern: String, val mechanic: String, val loadType: String,
+    val primary: List<String>, val secondary: List<String> = emptyList(), val equipment: List<String> = emptyList(),
+    val laterality: String = "BILATERAL", val timed: Boolean = false, val instructions: String? = null,
+)
+
+data class CoachStudent(val id: Long, val name: String, val goal: String?, val notes: String?, val createdAt: LocalDateTime, val archived: Boolean)
+data class CoachPlanRow(val id: Long, val studentId: Long, val name: String, val planJson: String, val createdAt: LocalDateTime, val sentAt: LocalDateTime?)
+data class CoachReportRow(val id: Long, val studentId: Long, val receivedAt: LocalDateTime, val from: LocalDate?, val to: LocalDate?, val reportJson: String)
 
 data class WeekPlan(val weekStart: LocalDate, val fromDay: DayOfWeek, val reason: String, val sessions: List<PlannedSession>)
 
@@ -192,7 +219,7 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
     // Programa
     // -------------------------------------------------------------------------------------
 
-    fun saveProgram(program: Program, now: LocalDateTime): Long = db.transaction {
+    fun saveProgram(program: Program, now: LocalDateTime, meta: ProgramMeta = ProgramMeta.ENGINE): Long = db.transaction {
         db.execute("UPDATE programs SET active=0 WHERE user_id=$USER")
         val explanations = buildJsonObject {
             put("explanations", Codec.explanations(program.explanations))
@@ -200,9 +227,11 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
         }.toString()
         val version = kb.meta["content_version"] ?: "?"
         val pid = db.insert(
-            "INSERT INTO programs(user_id, split_id, focus, tier, created_at, kb_content_version, active, explanations_json, priorities) VALUES ($USER,?,?,?,?,?,1,?,?)",
+            "INSERT INTO programs(user_id, split_id, focus, tier, created_at, kb_content_version, active, explanations_json, priorities, source, name, author, notes) " +
+                "VALUES ($USER,?,?,?,?,?,1,?,?,?,?,?,?)",
             listOf(program.split.id.value, program.focus.name, program.tier.name, now.toString(), version, explanations,
-                program.priorities.takeIf { it.isNotEmpty() }?.joinToString(",") { it.name }),
+                program.priorities.takeIf { it.isNotEmpty() }?.joinToString(",") { it.name },
+                meta.source.name.lowercase(), meta.name, meta.author, meta.notes),
         )
         program.sessions.forEachIndexed { i, s -> insertSession(pid, i, s) }
         db.execute(
@@ -224,10 +253,10 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
     private fun insertExercise(sessionId: Long, position: Int, e: com.fitkingia.core.program.PlannedExercise) {
         val p = e.prescription
         db.execute(
-            "INSERT INTO program_exercises(session_id, position, exercise_id, role, sets, reps_min, reps_max, rir, rest_seconds, rest_min, rest_max, hold_min, hold_max, tempo, note) " +
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO program_exercises(session_id, position, exercise_id, role, sets, reps_min, reps_max, rir, rest_seconds, rest_min, rest_max, hold_min, hold_max, tempo, note, superset) " +
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(sessionId, position, e.exercise.id.value, e.role.name, e.sets, p.reps.first, p.reps.last, p.rir, e.restSeconds,
-                p.restSeconds.first, p.restSeconds.last, p.holdSeconds?.first, p.holdSeconds?.last, p.tempo, e.note),
+                p.restSeconds.first, p.restSeconds.last, p.holdSeconds?.first, p.holdSeconds?.last, p.tempo, e.note, e.superset),
         )
     }
 
@@ -238,13 +267,16 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
         db.execute("UPDATE program_sessions SET estimated_minutes=? WHERE id=?", listOf(session.estimatedMinutes, sessionId))
     }
 
-    fun activeProgram(): StoredProgram? {
-        data class Head(val id: Long, val split: String, val focus: String, val tier: String, val created: String, val version: String, val json: String?, val priorities: String?)
-        val h = db.single("SELECT * FROM programs WHERE user_id=$USER AND active=1 ORDER BY id DESC LIMIT 1") {
+    fun activeProgram(): StoredProgram? =
+        db.single("SELECT id FROM programs WHERE user_id=$USER AND active=1 ORDER BY id DESC LIMIT 1") { it.long("id") }?.let(::program)
+
+    /** Qualquer plano salvo (ativo ou não), pelo id. */
+    fun program(id: Long): StoredProgram? {
+        data class Head(val id: Long, val split: String, val focus: String, val tier: String, val created: String, val version: String, val json: String?, val priorities: String?, val meta: ProgramMeta)
+        val h = db.single("SELECT * FROM programs WHERE user_id=$USER AND id=?", listOf(id)) {
             Head(it.long("id"), it.str("split_id"), it.str("focus"), it.str("tier"), it.str("created_at"), it.str("kb_content_version"),
-                it.strOrNull("explanations_json"), it.strOrNull("priorities"))
+                it.strOrNull("explanations_json"), it.strOrNull("priorities"), metaFrom(it))
         } ?: return null
-        val split = kb.splits.firstOrNull { it.id.value == h.split } ?: return null
         data class SRow(val id: Long, val key: String, val name: String, val day: Int?, val budget: Int?, val est: Int)
         val sessionRows = db.query("SELECT * FROM program_sessions WHERE program_id=? ORDER BY position", listOf(h.id)) {
             SRow(it.long("id"), it.str("key"), it.str("name"), it.intOrNull("day_of_week"), it.intOrNull("budget_minutes"), it.int("estimated_minutes"))
@@ -259,12 +291,15 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
                             r.int("reps_min")..r.int("reps_max"), r.int("rir"), r.int("rest_min")..r.int("rest_max"), r.str("tempo"),
                             r.intOrNull("hold_min")?.let { a -> a..r.int("hold_max") },
                         ),
-                        r.int("rest_seconds"), note = r.strOrNull("note"),
+                        r.int("rest_seconds"), note = r.strOrNull("note"), superset = r.strOrNull("superset"),
                     )
                 }
             }.filterNotNull()
             PlannedSession(s.key, LegacyNames.pt(s.name), items, s.day?.let(DayOfWeek::of), s.budget, s.est)
         }
+        // Plano montado pela pessoa ou recebido não vem de um modelo do banco: o "modelo" é o próprio plano.
+        val split = kb.splits.firstOrNull { it.id.value == h.split && h.meta.source == PlanSource.ENGINE }
+            ?: Plans.syntheticSplit(h.split, h.meta.name ?: "Meu treino", sessions)
         val focus = TrainingFocus.valueOf(h.focus)
         val tier = TrainingTier.valueOf(h.tier)
         val priorities = h.priorities.orEmpty().split(",").filter { it.isNotBlank() }
@@ -276,8 +311,137 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
             Codec.explanationsFrom(json?.get("explanations")?.jsonArray), Codec.explanationsFrom(json?.get("warnings")?.jsonArray),
             priorities = priorities,
         )
-        return StoredProgram(h.id, program, LocalDateTime.parse(h.created), h.version, sessionRows.associate { it.key to it.id })
+        return StoredProgram(h.id, program, LocalDateTime.parse(h.created), h.version, sessionRows.associate { it.key to it.id }, h.meta)
     }
+
+    private fun metaFrom(r: SqlRow) = ProgramMeta(
+        PlanSource.values().firstOrNull { it.name.equals(r.strOrNull("source") ?: "engine", ignoreCase = true) } ?: PlanSource.ENGINE,
+        r.strOrNull("name"), r.strOrNull("author"), r.strOrNull("notes"),
+    )
+
+    /** "Meus planos": todos os planos salvos, o ativo primeiro. */
+    fun programs(): List<ProgramSummary> = db.query(
+        "SELECT p.*, (SELECT COUNT(*) FROM program_sessions s WHERE s.program_id=p.id) AS n_sessions, " +
+            "(SELECT COUNT(*) FROM program_exercises e JOIN program_sessions s ON s.id=e.session_id WHERE s.program_id=p.id) AS n_ex " +
+            "FROM programs p WHERE p.user_id=$USER ORDER BY p.active DESC, p.id DESC",
+    ) {
+        val meta = metaFrom(it)
+        val name = meta.name ?: kb.splits.firstOrNull { s -> s.id.value == it.str("split_id") }?.name ?: "Plano"
+        ProgramSummary(it.long("id"), name, meta, LocalDateTime.parse(it.str("created_at")), it.int("active") == 1, it.int("n_sessions"), it.int("n_ex"))
+    }
+
+    /**
+     * Regrava um plano editado no mesmo registro: dias com a mesma chave mantêm o id da sessão (os treinos já
+     * feitos continuam ligados ao dia certo), dias novos entram, dias removidos saem.
+     */
+    fun updateProgram(id: Long, program: Program, meta: ProgramMeta) = db.transaction {
+        db.execute("UPDATE programs SET name=?, author=?, notes=?, source=?, split_id=?, focus=?, tier=? WHERE user_id=$USER AND id=?",
+            listOf(meta.name, meta.author, meta.notes, meta.source.name.lowercase(), program.split.id.value, program.focus.name, program.tier.name, id))
+        val existing = db.query("SELECT id, key FROM program_sessions WHERE program_id=?", listOf(id)) { it.str("key") to it.long("id") }.toMap()
+        val keys = program.sessions.map { it.key }.toSet()
+        for ((k, sid) in existing) if (k !in keys) db.execute("DELETE FROM program_sessions WHERE id=?", listOf(sid))
+        program.sessions.forEachIndexed { i, s ->
+            val sid = existing[s.key]
+            if (sid == null) insertSession(id, i, s)
+            else {
+                db.execute("UPDATE program_sessions SET position=?, name=?, day_of_week=?, budget_minutes=?, estimated_minutes=? WHERE id=?",
+                    listOf(i, s.name, s.day?.value, s.budgetMinutes, s.estimatedMinutes, sid))
+                db.execute("DELETE FROM program_exercises WHERE session_id=?", listOf(sid))
+                s.exercises.forEachIndexed { j, e -> insertExercise(sid, j, e) }
+            }
+        }
+    }
+
+    fun activateProgram(id: Long) = db.transaction {
+        db.execute("UPDATE programs SET active=0 WHERE user_id=$USER")
+        db.execute("UPDATE programs SET active=1 WHERE user_id=$USER AND id=?", listOf(id))
+    }
+
+    /** Apaga um plano. Os treinos feitos com ele continuam no histórico (a sessão vira NULL). */
+    fun deleteProgram(id: Long) = db.execute("DELETE FROM programs WHERE user_id=$USER AND id=?", listOf(id))
+
+    fun renameProgram(id: Long, name: String) = db.execute("UPDATE programs SET name=? WHERE user_id=$USER AND id=?", listOf(name, id))
+
+    // -------------------------------------------------------------------------------------
+    // Exercícios personalizados e anotações de aparelho
+    // -------------------------------------------------------------------------------------
+
+    fun customExercises(): List<CustomExerciseDef> = db.query("SELECT * FROM custom_exercises WHERE user_id=$USER ORDER BY name") {
+        fun csv(c: String) = it.str(c).split(",").map(String::trim).filter(String::isNotEmpty)
+        CustomExerciseDef(
+            it.str("id"), it.str("name"), it.str("pattern"), it.str("mechanic"), it.str("load_type"),
+            csv("primary_csv"), csv("secondary_csv"), csv("equipment_csv"), it.str("laterality"), it.int("timed") == 1, it.strOrNull("instructions"),
+        )
+    }
+
+    fun saveCustomExercise(d: CustomExerciseDef, now: LocalDateTime) = db.transaction {
+        db.execute("DELETE FROM custom_exercises WHERE user_id=$USER AND id=?", listOf(d.id))
+        db.execute(
+            "INSERT INTO custom_exercises(id, user_id, name, pattern, mechanic, laterality, load_type, primary_csv, secondary_csv, equipment_csv, timed, instructions, created_at) " +
+                "VALUES (?,$USER,?,?,?,?,?,?,?,?,?,?,?)",
+            listOf(d.id, d.name, d.pattern, d.mechanic, d.laterality, d.loadType, d.primary.joinToString(","), d.secondary.joinToString(","),
+                d.equipment.joinToString(","), if (d.timed) 1 else 0, d.instructions, now.toString()),
+        )
+    }
+
+    fun deleteCustomExercise(id: String) = db.execute("DELETE FROM custom_exercises WHERE user_id=$USER AND id=?", listOf(id))
+
+    fun exerciseNote(exerciseId: ExerciseId): String? =
+        db.single("SELECT note FROM exercise_notes WHERE user_id=$USER AND exercise_id=?", listOf(exerciseId.value)) { it.str("note") }
+
+    fun setExerciseNote(exerciseId: ExerciseId, note: String?, now: LocalDateTime) = db.transaction {
+        db.execute("DELETE FROM exercise_notes WHERE user_id=$USER AND exercise_id=?", listOf(exerciseId.value))
+        if (!note.isNullOrBlank()) db.execute("INSERT INTO exercise_notes(user_id, exercise_id, note, updated_at) VALUES ($USER,?,?,?)",
+            listOf(exerciseId.value, note.trim(), now.toString()))
+    }
+
+    // -------------------------------------------------------------------------------------
+    // Modo personal (alunos, planos enviados, relatórios recebidos)
+    // -------------------------------------------------------------------------------------
+
+    fun coachStudents(includeArchived: Boolean = false): List<CoachStudent> =
+        db.query("SELECT * FROM coach_students WHERE user_id=$USER ${if (includeArchived) "" else "AND archived=0"} ORDER BY name") {
+            CoachStudent(it.long("id"), it.str("name"), it.strOrNull("goal"), it.strOrNull("notes"), LocalDateTime.parse(it.str("created_at")), it.int("archived") == 1)
+        }
+
+    fun coachStudent(id: Long): CoachStudent? =
+        db.single("SELECT * FROM coach_students WHERE user_id=$USER AND id=?", listOf(id)) {
+            CoachStudent(it.long("id"), it.str("name"), it.strOrNull("goal"), it.strOrNull("notes"), LocalDateTime.parse(it.str("created_at")), it.int("archived") == 1)
+        }
+
+    fun addCoachStudent(name: String, goal: String?, notes: String?, now: LocalDateTime): Long =
+        db.insert("INSERT INTO coach_students(user_id, name, goal, notes, created_at) VALUES ($USER,?,?,?,?)", listOf(name, goal, notes, now.toString()))
+
+    fun updateCoachStudent(id: Long, name: String, goal: String?, notes: String?, archived: Boolean) =
+        db.execute("UPDATE coach_students SET name=?, goal=?, notes=?, archived=? WHERE user_id=$USER AND id=?", listOf(name, goal, notes, if (archived) 1 else 0, id))
+
+    fun deleteCoachStudent(id: Long) = db.execute("DELETE FROM coach_students WHERE user_id=$USER AND id=?", listOf(id))
+
+    fun coachPlans(studentId: Long): List<CoachPlanRow> =
+        db.query("SELECT * FROM coach_plans WHERE student_id=? ORDER BY id DESC", listOf(studentId)) {
+            CoachPlanRow(it.long("id"), it.long("student_id"), it.str("name"), it.str("plan_json"), LocalDateTime.parse(it.str("created_at")),
+                it.strOrNull("sent_at")?.let(LocalDateTime::parse))
+        }
+
+    fun saveCoachPlan(studentId: Long, name: String, planJson: String, now: LocalDateTime, id: Long? = null): Long = db.transaction {
+        if (id != null) {
+            db.execute("UPDATE coach_plans SET name=?, plan_json=? WHERE id=? AND student_id=?", listOf(name, planJson, id, studentId)); id
+        } else db.insert("INSERT INTO coach_plans(student_id, name, plan_json, created_at) VALUES (?,?,?,?)", listOf(studentId, name, planJson, now.toString()))
+    }
+
+    fun markCoachPlanSent(id: Long, now: LocalDateTime) = db.execute("UPDATE coach_plans SET sent_at=? WHERE id=?", listOf(now.toString(), id))
+
+    fun deleteCoachPlan(id: Long) = db.execute("DELETE FROM coach_plans WHERE id=?", listOf(id))
+
+    fun coachReports(studentId: Long): List<CoachReportRow> =
+        db.query("SELECT * FROM coach_reports WHERE student_id=? ORDER BY received_at DESC", listOf(studentId)) {
+            CoachReportRow(it.long("id"), it.long("student_id"), LocalDateTime.parse(it.str("received_at")),
+                it.strOrNull("period_from")?.let(LocalDate::parse), it.strOrNull("period_to")?.let(LocalDate::parse), it.str("report_json"))
+        }
+
+    fun addCoachReport(studentId: Long, from: LocalDate?, to: LocalDate?, json: String, now: LocalDateTime): Long =
+        db.insert("INSERT INTO coach_reports(student_id, received_at, period_from, period_to, report_json) VALUES (?,?,?,?,?)",
+            listOf(studentId, now.toString(), from?.toString(), to?.toString(), json))
 
     fun saveWeekPlan(plan: WeekPlan, now: LocalDateTime) {
         db.execute("DELETE FROM week_plans WHERE user_id=$USER AND week_start=?", listOf(plan.weekStart.toString()))
@@ -575,7 +739,7 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
  * versão atual); banco antigo recebe só os passos que faltam — nunca se apaga dado do usuário.
  */
 object UserDb {
-    const val VERSION = 2
+    const val VERSION = 3
 
     fun migrate(db: SqlDatabase, schemaSql: String) {
         db.execute("PRAGMA foreign_keys = ON")
@@ -587,10 +751,31 @@ object UserDb {
             if (v < 1) db.runScript(schemaSql)
             else {
                 // v2: regiões priorizadas gravadas junto do programa. Idempotente por segurança.
-                if (v < 2 && "priorities" !in db.query("PRAGMA table_info(programs)") { it.str("name") })
+                if (v < 2 && "priorities" !in columns(db, "programs"))
                     db.execute("ALTER TABLE programs ADD COLUMN priorities TEXT")
+                // v3: treino próprio/recebido, superséries, exercícios personalizados, anotações e modo personal.
+                if (v < 3) {
+                    val pc = columns(db, "programs")
+                    if ("source" !in pc) db.execute("ALTER TABLE programs ADD COLUMN source TEXT NOT NULL DEFAULT 'engine' CHECK (source IN ('engine','custom','imported'))")
+                    for (c in listOf("name", "author", "notes")) if (c !in pc) db.execute("ALTER TABLE programs ADD COLUMN $c TEXT")
+                    if ("superset" !in columns(db, "program_exercises")) db.execute("ALTER TABLE program_exercises ADD COLUMN superset TEXT")
+                    // As tabelas novas vêm do próprio user.sql (uma fonte só para o esquema).
+                    for (t in V3_TABLES) db.execute(createStatement(schemaSql, t).replaceFirst("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS "))
+                }
             }
             db.execute("PRAGMA user_version = $VERSION")
         }
+    }
+
+    private val V3_TABLES = listOf("custom_exercises", "exercise_notes", "coach_students", "coach_plans", "coach_reports")
+
+    private fun columns(db: SqlDatabase, table: String) = db.query("PRAGMA table_info($table)") { it.str("name") }
+
+    /** O "CREATE TABLE <nome> (...);" do esquema, sem os comentários. */
+    internal fun createStatement(schemaSql: String, table: String): String {
+        val start = schemaSql.indexOf("CREATE TABLE $table (")
+        require(start >= 0) { "tabela $table não está no esquema" }
+        val end = schemaSql.indexOf(");", start)
+        return schemaSql.substring(start, end + 2).lines().joinToString("\n") { it.substringBefore("--").trimEnd() }
     }
 }

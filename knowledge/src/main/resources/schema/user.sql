@@ -126,7 +126,12 @@ CREATE TABLE programs (
     -- {"explanations": [...], "warnings": [...]} (JSON validado pelo app; o SQLite do Android pode não ter JSON1)
     explanations_json    TEXT,
     -- Regiões priorizadas quando o programa foi gerado (ex.: "GLUTES,LEGS"); NULL = equilibrado. Versão 2.
-    priorities           TEXT
+    priorities           TEXT,
+    -- Versão 3: de onde veio o plano — gerado pelo motor, montado pela pessoa ou recebido (personal, arquivo).
+    source               TEXT NOT NULL DEFAULT 'engine' CHECK (source IN ('engine','custom','imported')),
+    name                 TEXT,
+    author               TEXT,
+    notes                TEXT
 );
 
 CREATE TABLE program_sessions (
@@ -156,7 +161,9 @@ CREATE TABLE program_exercises (
     hold_min     INTEGER,
     hold_max     INTEGER,
     tempo        TEXT NOT NULL,
-    note         TEXT
+    note         TEXT,
+    -- Versão 3: letra da supersérie/circuito (mesma letra = em sequência); NULL = sozinho.
+    superset     TEXT
 );
 
 -- Replanejamento de uma semana específica (ex.: "faltei um treino" → opção A, B ou D).
@@ -339,6 +346,64 @@ CREATE TABLE user_events (
     at           TEXT NOT NULL DEFAULT (datetime('now')),
     kind         TEXT NOT NULL,
     payload_json TEXT
+);
+
+-- ---------------------------------------------------------------------------------------------
+-- Versão 3: treino próprio, anotações de aparelho e modo personal (tudo local; compartilhamento
+-- por código de texto/arquivo, sem servidor).
+-- ---------------------------------------------------------------------------------------------
+
+-- Exercícios criados pela pessoa (não existem no fitness.db). id = "custom_<slug>".
+CREATE TABLE custom_exercises (
+    id            TEXT PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name          TEXT NOT NULL,
+    pattern       TEXT NOT NULL,
+    mechanic      TEXT NOT NULL CHECK (mechanic IN ('COMPOUND','ISOLATION')),
+    laterality    TEXT NOT NULL DEFAULT 'BILATERAL',
+    load_type     TEXT NOT NULL,
+    primary_csv   TEXT NOT NULL,
+    secondary_csv TEXT NOT NULL DEFAULT '',
+    equipment_csv TEXT NOT NULL DEFAULT '',
+    timed         INTEGER NOT NULL DEFAULT 0 CHECK (timed IN (0, 1)),
+    instructions  TEXT,
+    created_at    TEXT NOT NULL
+);
+
+-- Anotação por exercício (ajuste do aparelho, pegada, dica): "banco no furo 4, pino 3".
+CREATE TABLE exercise_notes (
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    exercise_id TEXT NOT NULL,
+    note        TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (user_id, exercise_id)
+);
+
+-- Modo personal: alunos, planos enviados e relatórios recebidos (JSON validado pelo app).
+CREATE TABLE coach_students (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    goal       TEXT,
+    notes      TEXT,
+    created_at TEXT NOT NULL,
+    archived   INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+);
+CREATE TABLE coach_plans (
+    id         INTEGER PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES coach_students(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    plan_json  TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    sent_at    TEXT
+);
+CREATE TABLE coach_reports (
+    id          INTEGER PRIMARY KEY,
+    student_id  INTEGER NOT NULL REFERENCES coach_students(id) ON DELETE CASCADE,
+    received_at TEXT NOT NULL,
+    period_from TEXT,
+    period_to   TEXT,
+    report_json TEXT NOT NULL
 );
 
 CREATE INDEX idx_workout_sets_exercise ON workout_sets(exercise_id, completed_at);

@@ -31,6 +31,19 @@ object Graph {
         return f
     }
 
+    /**
+     * Nova instância do app sobre o mesmo user.db — depois de criar ou receber um exercício personalizado,
+     * para os motores o enxergarem ([FitKing.reloadNeeded]).
+     */
+    @Synchronized
+    fun rebuild(context: Context): FitKing {
+        val old = load(context)
+        val f = FitKing(old.baseKnowledge, old.database, old.clock)
+        f.onEverythingDeleted = old.onEverythingDeleted
+        fit = f
+        return f
+    }
+
     private fun open(context: Context): FitKing {
         val kb = loadKnowledge(context)
         val userDb = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("user.db").also { it.parentFile?.mkdirs() }, null)

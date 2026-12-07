@@ -40,6 +40,8 @@ import com.fitkingia.core.tools.PlateLoad
 import com.fitkingia.core.tools.WarmupGenerator
 import com.fitkingia.core.tools.WarmupSet
 import com.fitkingia.knowledge.sql.SqlDatabase
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -143,8 +145,21 @@ data class SubmitOutcome(val profile: UserProfile, val screening: ScreeningResul
  * Casos de uso do aplicativo. A tela só chama isto; isto só chama os motores do core e o
  * user.db. Nenhuma prescrição é criada aqui — apenas orquestração e persistência.
  */
-class FitKing(val kb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = SystemAppClock) {
+class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = SystemAppClock) {
+    /** O user.db (para [baseKnowledge] + este banco montarem uma instância nova). */
+    val database: SqlDatabase = db
+    /** Banco de conhecimento + exercícios personalizados da pessoa (user.db). */
+    val kb: KnowledgeBase = CustomExercises.extend(baseKb, db)
+    /** Conhecimento sem os exercícios personalizados (para recarregar o app depois de criar um). */
+    val baseKnowledge: KnowledgeBase = baseKb
     val repo = UserRepository(db, kb)
+
+    /**
+     * Um exercício personalizado foi criado/recebido: os motores só o enxergam numa instância nova do app
+     * (`FitKing(baseKnowledge, db)`). A tela recarrega ao ver isto ligado.
+     */
+    var reloadNeeded: Boolean = false
+        private set
     val why = WhyService(kb)
     private val generator = ProgramGenerator(kb)
     private val screening = SafetyScreening(kb)
@@ -202,6 +217,21 @@ class FitKing(val kb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
         return SubmitOutcome(profile, result, generated)
     }
 
+    /**
+     * Só o perfil, sem gerar plano: para quem vai montar o próprio treino, colar o do personal ou importar
+     * de outro app. A triagem de segurança vale igual (o resultado volta para a tela mostrar os cuidados).
+     */
+    fun submitProfileOnly(a: Answers): ScreeningResult {
+        val old = profile()
+        val profile = a.toProfile(old?.exerciseHistory.orEmpty(), old?.favoriteExercises.orEmpty(), old?.excludedExercises.orEmpty())
+        val result = screening.evaluate(profile, a.safety)
+        repo.saveProfile(profile, a.safety, a.waistCm, a.sweat, a.hot, now())
+        dismissPriorityHint()
+        saveNutritionTargets(profile)
+        repo.logEvent("profile", null, now())
+        return result
+    }
+
     fun screening(): ScreeningResult? = profile()?.let { screening.evaluate(it, repo.safetyAnswers()) }
 
     /**
@@ -209,6 +239,8 @@ class FitKing(val kb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
      * usuário escolheu (troca “todas as semanas”) volta se o programa novo tiver as mesmas sessões nos mesmos dias.
      */
     fun regenerate(): ProgramResult? {
+        // Plano montado pela pessoa ou recebido do personal nunca é trocado pelo do motor sem ela pedir.
+        if (ownPlanActive()) return null
         val p = profile() ?: return null
         val r = generator.generate(p, screening.evaluate(p, repo.safetyAnswers()))
         if (r is ProgramResult.Generated) {
@@ -246,6 +278,182 @@ class FitKing(val kb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     // =====================================================================================
 
     fun program(): StoredProgram? = repo.activeProgram()
+
+    // =====================================================================================
+    // Meus planos: treino próprio, recebido do personal ou gerado pelo app (e editável)
+    // =====================================================================================
+
+    fun plans(): List<ProgramSummary> = repo.programs()
+
+    /** O plano ativo foi montado pela pessoa ou recebido (o app não deve refazê-lo sozinho). */
+    fun ownPlanActive(): Boolean = program()?.meta?.source?.let { it != PlanSource.ENGINE } == true
+
+    /** Rascunho para editar: do plano indicado ou do ativo. Plano do motor vira cópia editável. */
+    fun planDraft(programId: Long? = null): PlanDraft? = (programId?.let(repo::program) ?: program())?.let(Plans::draftOf)
+
+    /** Como o plano ficaria (sem salvar): volume por músculo, tempo estimado e avisos. */
+    fun previewPlan(draft: PlanDraft): Plans.Conversion = Plans.toProgram(draft, kb, profile())
+
+    /**
+     * Salva o plano (novo ou editado) e o deixa ativo. O app segue o plano como está: só analisa e avisa.
+     * Ao trocar de plano, os replanejamentos da semana e a ordem de dias escolhida antes deixam de valer.
+     */
+    fun savePlan(draft: PlanDraft, activate: Boolean = true): Long {
+        require(draft.days.any { it.items.isNotEmpty() }) { "O plano precisa de pelo menos um exercício." }
+        val program = previewPlan(draft).program
+        val meta = ProgramMeta(draft.source, draft.name.ifBlank { "Meu treino" }, draft.author, draft.notes)
+        val existing = draft.programId?.takeIf { repo.program(it) != null }
+        val id = if (existing != null) { repo.updateProgram(existing, program, meta); existing }
+        else repo.saveProgram(program, now(), meta)
+        draft.programId = id
+        if (activate) activatePlan(id) else if (existing == null) repo.activateProgram(program()?.id ?: id)
+        repo.logEvent("plan_saved", null, now())
+        return id
+    }
+
+    fun activatePlan(id: Long) {
+        val wasActive = program()?.id == id
+        repo.activateProgram(id)
+        if (!wasActive) {
+            repo.clearWeekPlans()
+            repo.setPref(WeekReorder.PREF_DAY_ORDER, null)
+        }
+    }
+
+    /** Apaga um plano; se era o ativo, o mais recente que sobrar passa a ser o ativo. */
+    fun deletePlan(id: Long) {
+        val wasActive = program()?.id == id
+        repo.deleteProgram(id)
+        if (wasActive) repo.programs().firstOrNull()?.let { activatePlan(it.id) }
+    }
+
+    /** Plano montado pelo motor a partir do perfil, como rascunho editável (não salva nada). */
+    fun engineDraft(): PlanDraft? {
+        val p = profile() ?: return null
+        val r = generator.generate(p, screening.evaluate(p, repo.safetyAnswers()))
+        val program = (r as? ProgramResult.Generated)?.program ?: return null
+        return Plans.draftOf(StoredProgram(-1, program, now(), "", emptyMap())).also { it.name = program.split.name; it.programId = null }
+    }
+
+    /** Treino colado como texto (ex.: do WhatsApp). O que não casar volta em `unresolved`. */
+    fun parsePlanText(text: String, name: String = "Treino colado"): PlanText.Parsed = PlanText.parse(text, kb, name)
+
+    /** Sessões do plano ativo sem dia fixo e a sugestão da vez (a feita há mais tempo, ou nunca feita). */
+    fun rotation(): List<PlannedSession> = program()?.program?.sessions.orEmpty()
+
+    fun nextInRotation(): PlannedSession? {
+        val stored = program() ?: return null
+        val last = repo.workoutsBetween(today().minusDays(60), today()).groupBy { it.sessionKey }.mapValues { (_, w) -> w.maxOf { it.startedAt } }
+        return stored.program.sessions.minByOrNull { s -> last[s.key] ?: LocalDateTime.MIN }
+    }
+
+    // ----------------------------------------------------------------- exercícios personalizados
+
+    fun customExercises(): List<CustomExerciseDef> = repo.customExercises()
+
+    /** Cria (ou edita) um exercício personalizado. Liga [reloadNeeded]. */
+    fun saveCustomExercise(def: CustomExerciseDef): CustomExerciseDef {
+        requireNotNull(CustomExercises.toExercise(def, kb)) { "Escolha pelo menos um músculo e o tipo de movimento." }
+        repo.saveCustomExercise(def, now())
+        reloadNeeded = true
+        return def
+    }
+
+    fun newCustomExerciseId(name: String): String =
+        CustomExercises.newId(name, (kb.exercises.map { it.id.value } + repo.customExercises().map { it.id }).toSet())
+
+    fun exerciseNote(id: ExerciseId): String? = repo.exerciseNote(id)
+    fun setExerciseNote(id: ExerciseId, note: String?) = repo.setExerciseNote(id, note, now())
+
+    // ----------------------------------------------------------------- compartilhar (sem servidor)
+
+    /** Mensagem pronta para mandar o plano (WhatsApp, e-mail…). */
+    fun planShareMessage(draft: PlanDraft): String = ShareCodes.planMessage(draft, ShareCodes.planJson(draft, kb, repo.customExercises()))
+
+    /** Lê um código colado (plano ou relatório). Lança IllegalArgumentException com o motivo em português. */
+    fun readShared(text: String): SharedItem = ShareCodes.decode(text, kb)
+
+    /**
+     * Guarda um plano recebido. Exercícios personalizados que vieram junto são salvos primeiro; se houver
+     * algum novo, o app precisa recarregar ([reloadNeeded]) e o plano é salvo pela instância nova.
+     * Devolve o id do plano, ou null quando falta recarregar.
+     */
+    fun receivePlan(item: SharedItem.Plan, activate: Boolean = true): Long? {
+        val known = kb.exercises.map { it.id.value }.toSet()
+        val fresh = item.customExercises.filter { it.id !in known }
+        if (fresh.isNotEmpty()) {
+            fresh.forEach { repo.saveCustomExercise(it, now()) }
+            reloadNeeded = true
+            return null
+        }
+        return savePlan(item.draft.deepCopy().also { it.source = PlanSource.IMPORTED; it.programId = null }, activate)
+    }
+
+    /** Relatório do aluno para o personal: treinos feitos no período, sem aquecimento. */
+    fun studentReport(from: LocalDate, to: LocalDate, studentName: String, note: String? = null): StudentReport {
+        val workouts = repo.workoutsBetween(from, to).map { w ->
+            ReportWorkout(
+                w.startedAt.toLocalDate(), w.plan?.name ?: "Treino", w.perceived,
+                repo.sets(w.id).filter { !it.warmup }.map { s ->
+                    ReportSet(s.exerciseId.value, kb.exerciseOrNull(s.exerciseId)?.name ?: s.exerciseId.value, s.loadKg, s.reps, s.rir)
+                },
+            )
+        }
+        var planned = 0
+        var d = weekStart(from)
+        while (!d.isAfter(to)) {
+            week(d)?.days?.count { it.session != null && !it.date.isBefore(from) && !it.date.isAfter(to) && !it.date.isAfter(today()) }?.let { planned += it }
+            d = d.plusWeeks(1)
+        }
+        return StudentReport(studentName, program()?.meta?.name ?: program()?.program?.split?.name, from, to,
+            maxOf(planned, workouts.size), workouts.size, workouts, note)
+    }
+
+    fun studentReportMessage(r: StudentReport): String = ShareCodes.reportMessage(r, ShareCodes.reportJson(r))
+
+    // ----------------------------------------------------------------- modo personal
+
+    fun students(): List<CoachStudent> = repo.coachStudents()
+    fun student(id: Long): CoachStudent? = repo.coachStudent(id)
+    fun addStudent(name: String, goal: String? = null, notes: String? = null): Long {
+        require(name.isNotBlank()) { "Dê um nome ao aluno." }
+        require(hasProfile()) { "Preencha seu perfil antes de usar o modo personal." }
+        return repo.addCoachStudent(name.trim(), goal?.trim()?.ifEmpty { null }, notes?.trim()?.ifEmpty { null }, now())
+    }
+    fun updateStudent(s: CoachStudent) = repo.updateCoachStudent(s.id, s.name, s.goal, s.notes, s.archived)
+    fun deleteStudent(id: Long) = repo.deleteCoachStudent(id)
+
+    fun studentPlans(studentId: Long): List<CoachPlanRow> = repo.coachPlans(studentId)
+
+    /** Salva (ou atualiza) o plano de um aluno. O autor vai como o nome do personal no perfil, se houver. */
+    fun saveStudentPlan(studentId: Long, draft: PlanDraft, planId: Long? = null): Long =
+        repo.saveCoachPlan(studentId, draft.name, ShareCodes.planJson(draft, kb, repo.customExercises()).toString(), now(), planId)
+
+    fun studentPlanDraft(planId: Long, studentId: Long): PlanDraft? =
+        repo.coachPlans(studentId).firstOrNull { it.id == planId }?.let {
+            ShareCodes.planFrom(Json.parseToJsonElement(it.planJson).jsonObject, kb).draft.also { d -> d.source = PlanSource.CUSTOM }
+        }
+
+    /** Mensagem para mandar o plano ao aluno; marca como enviado. */
+    fun studentPlanMessage(planId: Long, studentId: Long, coachName: String?): String {
+        val draft = requireNotNull(studentPlanDraft(planId, studentId)) { "Plano não encontrado." }
+        draft.author = coachName?.takeIf { it.isNotBlank() } ?: draft.author
+        repo.markCoachPlanSent(planId, now())
+        return planShareMessage(draft)
+    }
+
+    fun deleteStudentPlan(planId: Long) = repo.deleteCoachPlan(planId)
+
+    /** Guarda o relatório recebido; acha o aluno pelo nome ou cria um novo. Devolve o id do aluno. */
+    fun receiveReport(r: StudentReport, studentId: Long? = null): Long {
+        val sid = studentId ?: repo.coachStudents(includeArchived = true).firstOrNull { PlanText.normalize(it.name) == PlanText.normalize(r.student) }?.id
+            ?: addStudent(r.student)
+        repo.addCoachReport(sid, r.from, r.to, ShareCodes.reportJson(r).toString(), now())
+        return sid
+    }
+
+    fun studentReports(studentId: Long): List<StudentReport> =
+        repo.coachReports(studentId).mapNotNull { runCatching { ShareCodes.reportFrom(Json.parseToJsonElement(it.reportJson).jsonObject) }.getOrNull() }
 
     /**
      * Checagem "seu objetivo × seu treino" recalculada no programa atual — continua valendo depois de

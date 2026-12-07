@@ -46,6 +46,7 @@ object Codec {
         e.prescription.holdSeconds?.let { put("hold", range(it)) }
         put("rest", e.restSeconds)
         e.note?.let { put("note", it) }
+        e.superset?.let { put("ss", it) }
     }
 
     /** Exercícios removidos do banco de conhecimento (atualização de conteúdo) são descartados. */
@@ -55,7 +56,8 @@ object Codec {
             reps = rangeFrom(o["reps"]!!), rir = o.int("rir"), restSeconds = rangeFrom(o["restRange"]!!),
             tempo = o.str("tempo"), holdSeconds = o["hold"]?.let(::rangeFrom),
         )
-        return PlannedExercise(ex, SlotRole.valueOf(o.str("role")), o.int("sets"), p, o.int("rest"), note = o["note"]?.jsonPrimitive?.contentOrNull)
+        return PlannedExercise(ex, SlotRole.valueOf(o.str("role")), o.int("sets"), p, o.int("rest"),
+            note = o["note"]?.jsonPrimitive?.contentOrNull, superset = o["ss"]?.jsonPrimitive?.contentOrNull)
     }
 
     fun session(s: PlannedSession): JsonObject = buildJsonObject {

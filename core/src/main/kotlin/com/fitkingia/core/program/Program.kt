@@ -14,6 +14,8 @@ data class PlannedExercise(
     val restSeconds: Int = (prescription.restSeconds.first + prescription.restSeconds.last) / 2,
     val slot: Slot? = null,
     val note: String? = null,
+    /** Supersérie/circuito: exercícios com a mesma letra são feitos em sequência, com o descanso no fim do bloco. */
+    val superset: String? = null,
 )
 
 data class PlannedSession(
