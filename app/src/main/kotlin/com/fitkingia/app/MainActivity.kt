@@ -110,7 +110,7 @@ class MainActivity : Activity() {
                 // Alarmes somem se o app for forçado a parar: abrir o app deixa os lembretes em dia.
                 runCatching { ReminderScheduler.schedule(applicationContext, fit) }
                 tidyReminders()
-                if (fit.hasProfile()) setRoot(HomeScreen()) else setRoot(StartScreen())
+                if (fit.started()) setRoot(HomeScreen()) else setRoot(StartScreen())
                 handleShared(intent)
             }.onFailure { e -> showFatal(e) }
         }
@@ -121,7 +121,7 @@ class MainActivity : Activity() {
         if (i?.action != Intent.ACTION_SEND) return
         val text = i.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() } ?: return
         i.action = null // girar a tela ou voltar não abre de novo
-        if (!fit.hasProfile()) { toast("Preencha seu perfil primeiro; depois cole o treino em Mais → Receber"); return }
+        if (!fit.started()) { fit.start(); setRoot(HomeScreen()) }
         push(PastePlanScreen(text))
     }
 

@@ -185,7 +185,17 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     // Perfil e questionário
     // =====================================================================================
 
-    fun hasProfile(): Boolean = repo.hasUser()
+    /** Perfil preenchido (é opcional: o app funciona só com o treino). */
+    fun hasProfile(): Boolean = repo.hasUser() && !repo.profilePending()
+
+    /** A pessoa já começou a usar o app (com ou sem perfil). */
+    fun started(): Boolean = repo.hasUser()
+
+    /**
+     * Começa sem questionário: cria o registro local (perfil "não preenchido"). Idempotente. Tudo que grava
+     * dados chama isto antes; o perfil pode ser preenchido depois, se a pessoa quiser.
+     */
+    fun start() = repo.ensureUser(now())
 
     fun profile(): UserProfile? = repo.loadProfile(today())
 
@@ -257,7 +267,15 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     }
 
     /** Dor relatada depois do questionário: vira limitação ativa e o programa é refeito com os filtros. */
+    /** Registra a dor no perfil e refaz o programa do motor (CLI e testes; o app só registra: [notePain]). */
     fun reportPain(joint: Joint, severity: Int): ProgramResult? {
+        notePain(joint, severity)
+        return regenerate()
+    }
+
+    /** Registra a dor no perfil sem mexer no treino: o app não refaz nem troca o plano sozinho. */
+    fun notePain(joint: Joint, severity: Int) {
+        start()
         val current = repo.activeLimitations().filter { it.joint != joint }
         repo.replaceLimitations(current + JointLimitation(joint, severity), now())
         if (severity > 0 && repo.safetyAnswers()["current_pain"] != true) {
@@ -265,13 +283,18 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
             val answers = repo.safetyAnswers().toMutableMap().apply { put("current_pain", true) }
             profile()?.let { repo.saveProfile(it, answers, null, sweat(), hotClimate(), now()) }
         }
-        return regenerate()
     }
 
     fun resolvePain(joint: Joint): ProgramResult? {
-        repo.replaceLimitations(repo.activeLimitations().filter { it.joint != joint }, now())
+        clearPain(joint)
         return regenerate()
     }
+
+    /** Dores registradas (com ou sem perfil preenchido). */
+    fun pains(): List<JointLimitation> = if (repo.hasUser()) repo.activeLimitations() else emptyList()
+
+    /** Tira a dor do perfil sem mexer no treino. */
+    fun clearPain(joint: Joint) = repo.replaceLimitations(repo.activeLimitations().filter { it.joint != joint }, now())
 
     // =====================================================================================
     // Programa e semana
@@ -289,7 +312,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     fun ownPlanActive(): Boolean = program()?.meta?.source?.let { it != PlanSource.ENGINE } == true
 
     /** Rascunho para editar: do plano indicado ou do ativo. Plano do motor vira cópia editável. */
-    fun planDraft(programId: Long? = null): PlanDraft? = (programId?.let(repo::program) ?: program())?.let(Plans::draftOf)
+    fun planDraft(programId: Long? = null): PlanDraft? = (programId?.let(repo::program) ?: program())?.let { Plans.draftOf(it, kb) }
 
     /** Como o plano ficaria (sem salvar): volume por músculo, tempo estimado e avisos. */
     fun previewPlan(draft: PlanDraft): Plans.Conversion = Plans.toProgram(draft, kb, profile())
@@ -300,6 +323,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
      */
     fun savePlan(draft: PlanDraft, activate: Boolean = true): Long {
         require(draft.days.any { it.items.isNotEmpty() }) { "O plano precisa de pelo menos um exercício." }
+        start()
         val program = previewPlan(draft).program
         val meta = ProgramMeta(draft.source, draft.name.ifBlank { "Meu treino" }, draft.author, draft.notes)
         val existing = draft.programId?.takeIf { repo.program(it) != null }
@@ -332,7 +356,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
         val p = profile() ?: return null
         val r = generator.generate(p, screening.evaluate(p, repo.safetyAnswers()))
         val program = (r as? ProgramResult.Generated)?.program ?: return null
-        return Plans.draftOf(StoredProgram(-1, program, now(), "", emptyMap())).also { it.name = program.split.name; it.programId = null }
+        return Plans.draftOf(StoredProgram(-1, program, now(), "", emptyMap()), kb).also { it.name = program.split.name; it.programId = null }
     }
 
     /** Treino colado como texto (ex.: do WhatsApp). O que não casar volta em `unresolved`. */
@@ -354,6 +378,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     /** Cria (ou edita) um exercício personalizado. Liga [reloadNeeded]. */
     fun saveCustomExercise(def: CustomExerciseDef): CustomExerciseDef {
         requireNotNull(CustomExercises.toExercise(def, kb)) { "Escolha pelo menos um músculo e o tipo de movimento." }
+        start()
         repo.saveCustomExercise(def, now())
         reloadNeeded = true
         return def
@@ -382,6 +407,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
         val known = kb.exercises.map { it.id.value }.toSet()
         val fresh = item.customExercises.filter { it.id !in known }
         if (fresh.isNotEmpty()) {
+            start()
             fresh.forEach { repo.saveCustomExercise(it, now()) }
             reloadNeeded = true
             return null
@@ -393,6 +419,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     fun receivePlanExercisesOnly(item: SharedItem.Plan): Boolean {
         val known = kb.exercises.map { it.id.value }.toSet()
         val fresh = item.customExercises.filter { it.id !in known }
+        if (fresh.isNotEmpty()) start()
         fresh.forEach { repo.saveCustomExercise(it, now()) }
         if (fresh.isNotEmpty()) reloadNeeded = true
         return fresh.isNotEmpty()
@@ -434,7 +461,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     fun student(id: Long): CoachStudent? = repo.coachStudent(id)
     fun addStudent(name: String, goal: String? = null, notes: String? = null): Long {
         require(name.isNotBlank()) { "Dê um nome ao aluno." }
-        require(hasProfile()) { "Preencha seu perfil antes de usar o modo personal." }
+        start()
         return repo.addCoachStudent(name.trim(), goal?.trim()?.ifEmpty { null }, notes?.trim()?.ifEmpty { null }, now())
     }
     fun updateStudent(s: CoachStudent) = repo.updateCoachStudent(s.id, s.name, s.goal, s.notes, s.archived)
@@ -715,8 +742,12 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     fun constraints(): UserConstraints? = profile()?.let { UserConstraints.of(it) }
 
     fun substitutes(exercise: Exercise, painJoint: Joint? = null, painSeverity: Int = 3): SubstitutionResult? {
-        val p = profile() ?: return null
-        return substitutions.find(exercise.id, UserConstraints.of(p), p.focus, painJoint, limit = 6, painSeverity = painSeverity)
+        val p = profile()
+        // Sem perfil (é opcional): qualquer equipamento do banco vale e o objetivo é o padrão do plano.
+        val constraints = p?.let { UserConstraints.of(it) }
+            ?: UserConstraints(program()?.program?.tier ?: TrainingTier.INTERMEDIATE, kb.equipment.map { it.id }.toSet())
+        val focus = p?.focus ?: program()?.program?.focus ?: TrainingFocus.HYPERTROPHY
+        return substitutions.find(exercise.id, constraints, focus, painJoint, limit = 6, painSeverity = painSeverity)
     }
 
     /** Troca um exercício na sessão indicada (ou em todo o programa). A prescrição segue a regra do papel do slot. */
@@ -1063,7 +1094,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
      * considerado repetido (importar o mesmo arquivo duas vezes não duplica nada).
      */
     fun importCsv(parsed: WorkoutCsv.Parsed, mapping: Map<String, ExerciseId> = emptyMap()): ImportResult {
-        require(hasProfile()) { "Preencha seu perfil antes de importar treinos." }
+        start()
         var workouts = 0; var sets = 0; var duplicates = 0; var skipped = 0
         for (w in parsed.workouts) {
             if (repo.workoutStartedAt(w.startedAt)) { duplicates++; continue }

@@ -113,29 +113,14 @@ class OwnPlanUiTest {
         return send.getStringExtra(Intent.EXTRA_TEXT) ?: throw AssertionError("compartilhamento sem texto")
     }
 
-    /** Começo rápido: só o essencial do perfil (sem gerar programa). */
+    /** Começo sem questionário: o caminho escolhido abre direto (o perfil é opcional, em Mais). */
     private fun quickStart(path: String) {
         assertTrue("tela inicial: ${activity.current}", activity.current is StartScreen)
         tap(path)
-        assertTrue(activity.current is QuestionnaireScreen)
-        tap("Li e concordo"); tap("Começar")
-        tap("Masculino")
-        tap("Próximo")                    // idade
-        tap("Próximo")                    // altura
-        tap("Próximo")                    // peso
-        tap("Hipertrofia"); tap("Próximo")
-        tap("1–2 anos")
-        tap("Academia completa")
-        tap("Seg/Qua/Sex · 60 min"); tap("Próximo")
-        tap("Moderadamente ativo")
-        while (texts().any { it.text == "Não" && it.isClickable && !it.contentDescription.toString().contains("selecionado") }) {
-            texts().first { it.text == "Não" && it.isClickable && !it.contentDescription.toString().contains("selecionado") }.performClick(); idle()
-        }
-        tap("Próximo")
-        assertShows("Resumo")
-        tap("Salvar perfil")
-        assertTrue("perfil salvo", activity.fit.hasProfile())
-        assertNull("começo rápido não gera programa", activity.fit.program()?.takeIf { !activity.fit.ownPlanActive() })
+        assertFalse("sem questionário", activity.current is QuestionnaireScreen)
+        assertTrue(activity.fit.started())
+        assertFalse("perfil fica para depois", activity.fit.hasProfile())
+        assertNull("o app não monta treino sozinho", activity.fit.program())
     }
 
     /** Perfil e plano Superior/Inferior salvos por código (para os testes que começam já treinando). */
@@ -156,7 +141,7 @@ class OwnPlanUiTest {
 
     @Test fun `comeco rapido com treino proprio a partir de modelo pronto`() {
         quickStart("Já tenho meu treino")
-        assertTrue("depois do perfil vem o novo plano", activity.current is NewPlanScreen)
+        assertTrue("o caminho abre o novo plano", activity.current is NewPlanScreen)
         tap("Começar de um modelo")
         assertShows("Corpo inteiro A/B/C")
         tap("Superior/Inferior 4×")
@@ -177,9 +162,9 @@ class OwnPlanUiTest {
 
     @Test fun `ficha colada em texto pede o exercicio desconhecido e salva`() {
         withUpperLowerPlan()
-        activity.setRoot(PastePlanScreen("TREINO A\nSupino reto 4x10\nAgachamento livre 3x8-12 descanso 2min\nRosca marciana 3x12")); idle()
+        activity.setRoot(PastePlanScreen("TREINO A\nSupino reto 4x10\nAgachamento livre 3x8-12 descanso 2min\nExercício que não existe aqui 3x12")); idle()
         assertShows("Escolha estes exercícios")
-        assertShows("Rosca marciana")
+        assertShows("Exercício que não existe aqui")
         tap("Escolher")
         assertTrue(activity.current is ExercisePickerScreen)
         type("Buscar", "rosca direta")
@@ -196,6 +181,36 @@ class OwnPlanUiTest {
         assertEquals(3, p.program.sessions[0].exercises.size)
         assertEquals(com.fitkingia.appcore.PlanSource.IMPORTED, p.meta.source)
     }
+
+    @Test fun `editor reordena dias e exercicios e troca mantendo o nome da ficha`() {
+        withUpperLowerPlan()
+        val before = activity.fit.planDraft()!!
+        val d0 = before.days[0]
+        activity.push(PlanEditorScreen(activity.fit.planDraft()!!)); idle()
+        tap("Reordenar dias e exercícios")
+        fun byDescription(d: String): View = allViews().firstOrNull { it.contentDescription?.toString() == d && it.isClickable }
+            ?: throw AssertionError("'$d' não está na tela")
+        byDescription("Descer dia ${d0.name}").performClick(); idle()
+        val second = activity.fit.kb.exercise(d0.items[1].exerciseId).name
+        byDescription("Subir $second").performClick(); idle()
+        tap("Pronto")
+        // Nome da ficha: o exercício do app troca, o nome continua.
+        tap(second)
+        assertTrue(activity.current is PlanItemScreen)
+        type("Como está na sua ficha", "Supino do meu jeito")
+        tap("Pronto")
+        tap("Salvar alterações")
+        val after = activity.fit.planDraft()!!
+        assertEquals(before.days[1].name, after.days[0].name)
+        assertEquals(d0.name, after.days[1].name)
+        assertEquals(d0.items[1].exerciseId, after.days[1].items[0].exerciseId)
+        assertEquals(d0.items[0].exerciseId, after.days[1].items[1].exerciseId)
+        assertEquals("Supino do meu jeito", after.days[1].items[0].label)
+        assertTrue(activity.fit.program()!!.program.sessions.flatMap { it.exercises }.any { it.exercise.name == "Supino do meu jeito" })
+    }
+
+    private fun allViews(v: View = activity.window.decorView): List<View> =
+        if (v is android.view.ViewGroup) listOf(v) + (0 until v.childCount).flatMap { allViews(v.getChildAt(it)) } else listOf(v)
 
     @Test fun `personal cadastra aluno monta plano e manda o codigo`() {
         quickStart("Sou personal")

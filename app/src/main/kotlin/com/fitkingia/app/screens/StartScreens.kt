@@ -3,59 +3,34 @@ package com.fitkingia.app.screens
 import android.widget.LinearLayout
 import com.fitkingia.app.Screen
 import com.fitkingia.app.ui.*
-import com.fitkingia.appcore.Answers
 import com.fitkingia.core.safety.ScreeningResult
 import com.fitkingia.core.safety.ScreeningStatus
 
-/** Para onde o começo rápido leva depois de salvar o perfil. */
-enum class QuickStart {
-    /** Montar o próprio treino (do zero, colando o texto, de um modelo). */
-    OWN,
-    /** Receber o treino do personal (código ou texto colado). */
-    FROM_COACH,
-    /** Usar o modo personal (alunos, planos, relatórios). */
-    COACH;
-
-    fun next(from: Screen, screening: ScreeningResult) {
-        val main = from.main
-        when (this) {
-            OWN -> main.push(NewPlanScreen())
-            FROM_COACH -> main.push(PastePlanScreen())
-            COACH -> main.push(CoachScreen())
-        }
-        // Cuidados da triagem por cima: "Entendi" volta para o caminho escolhido.
-        if (screening.status != ScreeningStatus.CLEAR) main.push(ScreeningNoticeScreen(screening))
-    }
-}
-
 /**
- * Primeira tela: o app serve a quem já tem treino (o próprio ou do personal), a quem quer que o app monte e
- * ao personal. Cada caminho pede só o que precisa.
+ * Primeira tela: o app segue o treino da pessoa (o próprio ou o do personal) e serve ao personal. Nenhum
+ * caminho pede questionário; o perfil é opcional (Mais → Perfil e dados).
  */
 class StartScreen : Screen() {
     override val title = "Bem-vindo"
 
     override fun build(root: LinearLayout) {
         root.hero("👑", 52f)
-        root.h1("Como você quer treinar?")
+        root.h1("Como você quer começar?")
         root.muted("Dá para mudar depois em Mais → Meus treinos. Tudo funciona sem internet.", 14f)
         root.space(8)
-        fun path(icon: String, title: String, desc: String, go: () -> Unit) = root.card(onClick = go) {
+        fun path(icon: String, title: String, desc: String, next: () -> Screen) = root.card(onClick = {
+            fit.start()
+            main.setRoot(HomeScreen())
+            main.push(next())
+        }) {
             text("$icon  $title", 17f, bold = true, bottom = 2)
             muted(desc, 14f)
         }
-        path("📋", "Já tenho meu treino", "Monte do seu jeito, cole o texto da ficha ou comece de um modelo pronto. O app segue o seu plano.") {
-            push(QuestionnaireScreen(Answers(), quick = QuickStart.OWN))
-        }
-        path("📨", "Meu personal me mandou um treino", "Cole a mensagem (texto ou código do FitKingIA). Depois é só treinar e mandar o relatório.") {
-            push(QuestionnaireScreen(Answers(), quick = QuickStart.FROM_COACH))
-        }
-        path("🤖", "Quero que o app monte", "Questionário completo: o motor de regras monta o programa pelo seu objetivo, tempo e equipamento.") {
-            push(QuestionnaireScreen(Answers(), firstRun = true))
-        }
-        path("🏋️", "Sou personal", "Cadastre alunos, monte planos, mande por mensagem e receba os relatórios — sem servidor.") {
-            push(QuestionnaireScreen(Answers(), quick = QuickStart.COACH))
-        }
+        path("📋", "Já tenho meu treino", "Cole o texto da sua ficha do jeito que estiver, monte do zero escolhendo os exercícios por grupo muscular ou comece de um modelo.") { NewPlanScreen() }
+        path("📨", "Meu personal me mandou um treino", "Cole a mensagem (texto ou código do FitKingIA). O app reconhece dias, exercícios, séries e técnicas.") { PastePlanScreen() }
+        path("🏋️", "Sou personal", "Cadastre alunos, monte planos, mande por mensagem e receba os relatórios — sem servidor.") { CoachScreen() }
+        root.space(4)
+        root.muted("O perfil (idade, peso, cuidados de saúde) é opcional e fica em Mais → Perfil e dados: serve à triagem de segurança e às metas de água e energia.", 12f)
     }
 
     override fun onBack(): Boolean = false

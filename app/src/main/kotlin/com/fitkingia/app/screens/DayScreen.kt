@@ -38,7 +38,7 @@ class DayScreen(
     override fun build(root: LinearLayout) {
         val week = fit.week(date)
         if (week == null) {
-            root.card { body("Ainda não há programa. Responda o questionário para gerar um."); button("Abrir questionário") { push(QuestionnaireScreen(fit.currentAnswers())) } }
+            root.card { body("Ainda não há treino em uso. Cole o seu ou monte escolhendo os exercícios."); button("📋  Colar ou montar meu treino") { push(NewPlanScreen()) } }
             return
         }
         val today = fit.clock.now().toLocalDate()
@@ -77,6 +77,7 @@ class DayScreen(
                 label(if (date == today) "Treino de hoje" else "Treino")
                 h2(s.name, top = 0)
                 muted(listOfNotNull("~${s.estimatedMinutes} min", "${s.exercises.size} exercícios", s.budgetMinutes?.let { "tempo do dia $it min" }).joinToString(" · "))
+                dayNotes(this@DayScreen, s.notes)
                 if (d.status == DayStatus.MISSED_RESOLVED) {
                     val copy = movedTo?.let { m ->
                         "remarcado para ${relative(m.date, today) ?: m.day.pt()}" + when (m.status) {

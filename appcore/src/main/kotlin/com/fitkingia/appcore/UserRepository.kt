@@ -99,6 +99,23 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
 
     fun hasUser(): Boolean = db.single("SELECT id FROM users WHERE id = ?", listOf(USER)) { it.long("id") } != null
 
+    /**
+     * Começar sem questionário: cria o registro local (os dados do app pertencem a ele) com o perfil
+     * marcado como "não preenchido". Nada do registro provisório é usado como perfil: [loadProfile] devolve
+     * null até a pessoa preencher (opcional) em Mais › Perfil.
+     */
+    fun ensureUser(now: LocalDateTime) = db.transaction {
+        if (!hasUser()) {
+            db.execute("INSERT INTO users(id, name, birth_year, sex, height_cm, experience, environment, activity, created_at) VALUES ($USER,?,?,?,?,?,?,?,?)",
+                listOf("Você", now.year - 30, "FEMALE", 170.0, ExperienceLevel.values().first().name, null, ActivityLevel.MODERATE.name, now.toString()))
+            db.execute("INSERT INTO consents(user_id, kind, granted, decided_at) VALUES ($USER, 'data_storage', 1, ?)", listOf(now.toString()))
+            setPref(PREF_PROFILE_PENDING, "true")
+        }
+    }
+
+    /** Registro criado sem perfil (o perfil é opcional). */
+    fun profilePending(): Boolean = pref(PREF_PROFILE_PENDING) == "true"
+
     fun saveProfile(p: UserProfile, safety: Map<String, Boolean>, waistCm: Int?, sweat: SweatLevel, hot: Boolean, now: LocalDateTime) = db.transaction {
         val birthYear = now.year - p.age
         val args = listOf(p.name, birthYear, p.sex.name, p.heightCm, p.experience.name, p.environment?.value, p.activityLevel.name)
@@ -130,6 +147,7 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
         safety.filter { (q, yes) -> previous[q] != yes }.forEach { (q, yes) ->
             db.execute("INSERT OR REPLACE INTO safety_answers(user_id, question_id, answer, answered_at) VALUES ($USER, ?, ?, ?)", listOf(q, yes, now.toString()))
         }
+        setPref(PREF_PROFILE_PENDING, null)
         setPref(PREF_MAX_DAYS, p.maxTrainingDays?.toString())
         setPref(PREF_SPLIT, p.preferredSplit?.value)
         setPref(PREF_PRIORITIES, p.priorities.takeIf { it.isNotEmpty() }?.joinToString(",") { it.name })
@@ -153,6 +171,7 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
     private class UserHead(val name: String, val birthYear: Int, val sex: String, val height: Double, val experience: String, val environment: String?, val activity: String)
 
     fun loadProfile(today: LocalDate): UserProfile? {
+        if (profilePending()) return null
         val r = db.single("SELECT * FROM users WHERE id=$USER") {
             UserHead(it.str("name"), it.int("birth_year"), it.str("sex"), it.double("height_cm"), it.str("experience"), it.strOrNull("environment"), it.str("activity"))
         } ?: return null
@@ -245,8 +264,8 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
 
     private fun insertSession(programId: Long, position: Int, s: PlannedSession) {
         val sid = db.insert(
-            "INSERT INTO program_sessions(program_id, position, key, name, day_of_week, budget_minutes, estimated_minutes) VALUES (?,?,?,?,?,?,?)",
-            listOf(programId, position, s.key, s.name, s.day?.value, s.budgetMinutes, s.estimatedMinutes),
+            "INSERT INTO program_sessions(program_id, position, key, name, day_of_week, budget_minutes, estimated_minutes, notes) VALUES (?,?,?,?,?,?,?,?)",
+            listOf(programId, position, s.key, s.name, s.day?.value, s.budgetMinutes, s.estimatedMinutes, s.notes?.takeIf { it.isNotBlank() }),
         )
         s.exercises.forEachIndexed { j, e -> insertExercise(sid, j, e) }
     }
@@ -254,10 +273,10 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
     private fun insertExercise(sessionId: Long, position: Int, e: com.fitkingia.core.program.PlannedExercise) {
         val p = e.prescription
         db.execute(
-            "INSERT INTO program_exercises(session_id, position, exercise_id, role, sets, reps_min, reps_max, rir, rest_seconds, rest_min, rest_max, hold_min, hold_max, tempo, note, superset) " +
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO program_exercises(session_id, position, exercise_id, role, sets, reps_min, reps_max, rir, rest_seconds, rest_min, rest_max, hold_min, hold_max, tempo, note, superset, label) " +
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(sessionId, position, e.exercise.id.value, e.role.name, e.sets, p.reps.first, p.reps.last, p.rir, e.restSeconds,
-                p.restSeconds.first, p.restSeconds.last, p.holdSeconds?.first, p.holdSeconds?.last, p.tempo, e.note, e.superset),
+                p.restSeconds.first, p.restSeconds.last, p.holdSeconds?.first, p.holdSeconds?.last, p.tempo, e.note, e.superset, Plans.labelOf(e, kb)),
         )
     }
 
@@ -278,13 +297,14 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
             Head(it.long("id"), it.str("split_id"), it.str("focus"), it.str("tier"), it.str("created_at"), it.str("kb_content_version"),
                 it.strOrNull("explanations_json"), it.strOrNull("priorities"), metaFrom(it))
         } ?: return null
-        data class SRow(val id: Long, val key: String, val name: String, val day: Int?, val budget: Int?, val est: Int)
+        data class SRow(val id: Long, val key: String, val name: String, val day: Int?, val budget: Int?, val est: Int, val notes: String?)
         val sessionRows = db.query("SELECT * FROM program_sessions WHERE program_id=? ORDER BY position", listOf(h.id)) {
-            SRow(it.long("id"), it.str("key"), it.str("name"), it.intOrNull("day_of_week"), it.intOrNull("budget_minutes"), it.int("estimated_minutes"))
+            SRow(it.long("id"), it.str("key"), it.str("name"), it.intOrNull("day_of_week"), it.intOrNull("budget_minutes"), it.int("estimated_minutes"),
+                it.strOrNull("notes"))
         }
         val sessions = sessionRows.map { s ->
             val items = db.query("SELECT * FROM program_exercises WHERE session_id=? ORDER BY position", listOf(s.id)) { r ->
-                val ex = kb.exerciseOrNull(ExerciseId(r.str("exercise_id")))
+                val ex = kb.exerciseOrNull(ExerciseId(r.str("exercise_id")))?.let { Plans.labeled(it, r.strOrNull("label")) }
                 ex?.let {
                     com.fitkingia.core.program.PlannedExercise(
                         it, SlotRole.valueOf(r.str("role")), r.int("sets"),
@@ -296,7 +316,7 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
                     )
                 }
             }.filterNotNull()
-            PlannedSession(s.key, LegacyNames.pt(s.name), items, s.day?.let(DayOfWeek::of), s.budget, s.est)
+            PlannedSession(s.key, LegacyNames.pt(s.name), items, s.day?.let(DayOfWeek::of), s.budget, s.est, s.notes)
         }
         // Plano montado pela pessoa ou recebido não vem de um modelo do banco: o "modelo" é o próprio plano.
         val split = kb.splits.firstOrNull { it.id.value == h.split && h.meta.source == PlanSource.ENGINE }
@@ -345,8 +365,8 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
             val sid = existing[s.key]
             if (sid == null) insertSession(id, i, s)
             else {
-                db.execute("UPDATE program_sessions SET position=?, name=?, day_of_week=?, budget_minutes=?, estimated_minutes=? WHERE id=?",
-                    listOf(i, s.name, s.day?.value, s.budgetMinutes, s.estimatedMinutes, sid))
+                db.execute("UPDATE program_sessions SET position=?, name=?, day_of_week=?, budget_minutes=?, estimated_minutes=?, notes=? WHERE id=?",
+                    listOf(i, s.name, s.day?.value, s.budgetMinutes, s.estimatedMinutes, s.notes?.takeIf { it.isNotBlank() }, sid))
                 db.execute("DELETE FROM program_exercises WHERE session_id=?", listOf(sid))
                 s.exercises.forEachIndexed { j, e -> insertExercise(sid, j, e) }
             }
@@ -795,6 +815,7 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
         const val PREF_SWEAT = "sweat_level"
         const val PREF_HOT = "hot_climate"
         const val PREF_BAR_KG = "bar_kg"
+        const val PREF_PROFILE_PENDING = "profile_pending"
 
         private const val WORKOUT_SELECT =
             "SELECT w.*, ps.key AS session_key FROM workouts w LEFT JOIN program_sessions ps ON ps.id = w.program_session_id"
@@ -806,7 +827,7 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
  * versão atual); banco antigo recebe só os passos que faltam — nunca se apaga dado do usuário.
  */
 object UserDb {
-    const val VERSION = 3
+    const val VERSION = 4
 
     fun migrate(db: SqlDatabase, schemaSql: String) {
         db.execute("PRAGMA foreign_keys = ON")
@@ -828,6 +849,11 @@ object UserDb {
                     if ("superset" !in columns(db, "program_exercises")) db.execute("ALTER TABLE program_exercises ADD COLUMN superset TEXT")
                     // As tabelas novas vêm do próprio user.sql (uma fonte só para o esquema).
                     for (t in V3_TABLES) db.execute(createStatement(schemaSql, t).replaceFirst("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS "))
+                }
+                // v4: nome do exercício como veio no plano colado e observações do dia (cardio).
+                if (v < 4) {
+                    if ("label" !in columns(db, "program_exercises")) db.execute("ALTER TABLE program_exercises ADD COLUMN label TEXT")
+                    if ("notes" !in columns(db, "program_sessions")) db.execute("ALTER TABLE program_sessions ADD COLUMN notes TEXT")
                 }
             }
             db.execute("PRAGMA user_version = $VERSION")

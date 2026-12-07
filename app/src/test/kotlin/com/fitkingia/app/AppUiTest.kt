@@ -27,7 +27,8 @@ import java.time.LocalDateTime
 
 /**
  * Roda a Activity real (Robolectric) com o mesmo app do celular sobre SQLite em memória e
- * percorre o fluxo só com toques: questionário → programa → treino → registros → telas de Mais.
+ * percorre o fluxo só com toques: começo sem questionário → treino colado → treino → registros →
+ * perfil (opcional) → telas de Mais.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -101,44 +102,124 @@ class AppUiTest {
 
     private fun assertShows(s: String) = assertTrue("esperava '$s' na tela:\n${screenText()}", screenText().contains(s, ignoreCase = true))
 
-    private fun answerQuestionnaire() {
-        assertTrue("tela inicial: ${activity.current}\n${screenText()}", activity.current is StartScreen)
-        tap("Quero que o app monte")
+    private fun type(hint: String, value: String) {
+        val e = texts().filterIsInstance<android.widget.EditText>().firstOrNull { it.hint?.toString()?.contains(hint) == true }
+            ?: throw AssertionError("campo '$hint' não está na tela:\n${screenText()}")
+        e.setText(value)
+        idle()
+    }
+
+    /** O treino do usuário, como ele colou do WhatsApp (o mesmo arquivo dos testes do leitor). */
+    private fun userPlan(): String = listOf("../appcore", "appcore").map { java.io.File(it, "src/test/resources/planos/treino-usuario.txt") }
+        .first { it.exists() }.readText()
+
+    /** Perfil pelo questionário de toque, aberto em Mais → Perfil e dados (é opcional). */
+    private fun fillProfile() {
+        activity.switchTab(Tab.MORE); idle()
+        tap("Perfil e dados")
+        assertShows("Perfil (opcional)")
+        tap("Preencher perfil")
         assertTrue(activity.current is QuestionnaireScreen)
         tap("Li e concordo"); tap("Começar")
         tap("Masculino")                  // avança sozinho
         tap("+1"); tap("Próximo")         // idade
         tap("Próximo")                    // altura
         tap("+½"); tap("Próximo")         // peso
-        tap("Informar cintura"); tap("Próximo")
         tap("Hipertrofia"); tap("Próximo")
-        tap("Pular")                      // objetivo secundário
-        tap("Equilibrado")                // prioridade por região
         tap("1–2 anos")
         tap("Academia completa")
-        tap("Próximo")                    // equipamentos
         tap("Seg/Qua/Sex · 60 min"); tap("Próximo")
-        tap("O motor decide")
-        tap("Não pratico"); tap("Próximo")
         tap("Moderadamente ativo")
         // Triagem: tocar "Não" em todas as perguntas.
         while (texts().any { it.text == "Não" && it.isClickable && !it.contentDescription.toString().contains("selecionado") }) {
             texts().first { it.text == "Não" && it.isClickable && !it.contentDescription.toString().contains("selecionado") }.performClick(); idle()
         }
         tap("Próximo")
-        tap("O motor escolhe")
-        tap("Próximo")                    // hidratação
         assertShows("Resumo")
-        tap("Gerar meu programa")
+        tap("Salvar perfil")
+        assertTrue("perfil salvo", activity.fit.hasProfile())
+        assertTrue("volta ao perfil: ${activity.current}", activity.current is ProfileScreen)
+        assertShows("Editar perfil")
     }
 
-    @Test fun `questionario so de toque ate o treino concluido`() {
-        answerQuestionnaire()
-        assertTrue(activity.current is ProgramReadyScreen)
-        assertShows("Programa pronto")
-        tap("Ver meu treino de hoje")
-        assertTrue(activity.current is HomeScreen)
+    /**
+     * Começo sem questionário e um programa seg/qua/sex salvo por código (como o de quem vem da versão
+     * anterior, que o app continua seguindo); os toques do perfil ficam no teste do treino colado.
+     */
+    private fun startWithProgram() {
+        assertTrue("tela inicial: ${activity.current}\n${screenText()}", activity.current is StartScreen)
+        tap("Já tenho meu treino")
+        assertTrue(activity.current is NewPlanScreen)
+        val fit = activity.fit
+        val a = fit.currentAnswers()
+        a.consent = true
+        com.fitkingia.appcore.Questionnaire.selectSex(a, com.fitkingia.core.model.Sex.MALE)
+        a.age = 31; a.primaryGoal = com.fitkingia.core.model.Goal.HYPERTROPHY
+        a.experience = com.fitkingia.core.model.ExperienceLevel.YEARS_1_TO_2
+        com.fitkingia.appcore.Questionnaire.selectEnvironment(a, fit.kb, com.fitkingia.core.model.EnvironmentId("full_gym"))
+        com.fitkingia.appcore.Questionnaire.applyPreset(a, com.fitkingia.appcore.Questionnaire.DAY_PRESETS[0].second)
+        a.activity = com.fitkingia.core.model.ActivityLevel.MODERATE
+        com.fitkingia.appcore.Questionnaire.safetyQuestions(fit.kb, a).forEach { a.safety[it.id] = false }
+        assertTrue(fit.submit(a).result is com.fitkingia.core.program.ProgramResult.Generated)
+        activity.setRoot(HomeScreen()); idle()
+    }
+
+    @Test fun `comeco sem questionario cola o treino exato e treina ate concluir`() {
+        assertTrue(activity.current is StartScreen)
+        assertFalse(screenText().contains("Quero que o app monte"))
+        tap("Meu personal me mandou um treino")
+        assertTrue("vai direto para colar: ${activity.current}", activity.current is PastePlanScreen)
+        assertFalse("sem perfil", activity.fit.hasProfile())
+        type("Cole aqui", userPlan())
+        tap("Ler treino")
+        // Revisão: os dias e os nomes exatamente como na ficha, cardio do dia e palpites marcados.
+        assertShows("4 dia(s) · 28 exercício(s)")
+        assertShows("Membros Inferiores (Quadríceps e Glúteos)")
+        assertShows("Membros Superiores (Peito, Ombros e Tríceps)")
+        assertShows("Leg Press 45º")
+        assertShows("Cadeira Extensora")
+        assertShows("📝 Cardio 20 minutos esteira")
+        assertShows("palpite(s) para conferir")
+        // Palpite errado: troca pelo catálogo (Costas, Glúteos…) e o nome da ficha continua.
+        tap("Agachamento Búlgaro na máquina")
+        assertTrue(activity.current is PasteItemScreen)
+        assertShows("Na sua ficha")
+        tap("Trocar exercício")
+        assertTrue(activity.current is ExercisePickerScreen)
+        assertShows("Grupos musculares")
+        tap("GLÚTEOS")
+        assertShows("Foco em glúteos")
+        assertShows("Bom para:")
+        val guessed = activity.fit.kb.exercise(com.fitkingia.core.model.ExerciseId("bulgarian_split_squat"))
+        val glutes = com.fitkingia.appcore.ExerciseCatalog.listing(activity.fit.kb, com.fitkingia.appcore.ExerciseCatalog.group("glutes")!!)
+        val lunge = glutes.focused.first { it.id != guessed.id }
+        val pick = texts().first { it.text.toString() == lunge.name }
+        var v: View? = pick
+        while (v != null && !v.isClickable) v = v.parent as? View
+        v!!.performClick(); idle()
+        assertTrue(activity.current is PastePlanScreen)
+        assertShows("Agachamento Búlgaro na máquina")
+        assertShows("= ${lunge.name}")
+
+        tap("Salvar e usar este treino")
+        assertTrue(activity.current is PlansScreen)
+        assertShows("Em uso")
+        val program = activity.fit.program()!!.program
+        assertEquals(4, program.sessions.size)
+        assertTrue(program.sessions.flatMap { it.exercises }.any { it.exercise.name == "Agachamento Búlgaro na máquina" && it.exercise.id == lunge.id })
+
+        // Segunda: o treino de segunda da ficha, com o cardio do dia e atalho para registrar.
+        activity.switchTab(Tab.HOME); idle()
         assertShows("Treino de hoje")
+        assertShows("Membros Inferiores (Quadríceps e Glúteos)")
+        assertShows("Leg Press 45º")
+        assertShows("📝 Cardio 20 minutos esteira")
+        tap("Registrar cardio")
+        assertTrue(activity.current is CardioScreen)
+        assertShows("Intensidade") // atividade e minutos já vieram do texto
+        tap("Moderada")
+        assertEquals(20.0, activity.fit.cardio().single().minutes, 0.01)
+        activity.pop(); idle()
 
         // Ajustes por toque.
         tap("Pouco tempo")
@@ -175,51 +256,88 @@ class AppUiTest {
         tap("Voltar ao início")
         assertShows("Treino de hoje concluído")
 
-        // Água e sono por toque.
+        // Água precisa do perfil (opcional): sem ele, a tela explica e leva ao questionário.
+        assertFalse(screenText().contains("+500 ml"))
+        activity.push(WaterScreen()); idle()
+        assertShows("Precisa do seu perfil")
+        activity.pop(); idle()
+        fillProfile()
+        assertTrue("o treino colado continua em uso", activity.fit.ownPlanActive())
+        assertEquals(4, activity.fit.program()!!.program.sessions.size)
+        activity.switchTab(Tab.HOME); idle()
         tap("+500 ml")
         assertShows("500 /")
         tap("7 h"); tap("Boa")
         assertShows("Sono: 7 h")
     }
 
-    @Test fun `prioridade escolhida pela Home refaz o programa com a checagem`() {
-        answerQuestionnaire()
-        assertShows("Seu objetivo × seu treino")
-        assertShows("Treino equilibrado")
-        // Quem acabou de responder já viu a pergunta; a dica é para quem tinha programa da versão anterior.
-        tap("Ver meu treino de hoje")
-        assertFalse(screenText().contains("Quer focar numa parte do corpo?"))
-        activity.fit.repo.setPref(com.fitkingia.appcore.UserRepository.PREF_PRIORITY_HINT, null)
-        activity.setRoot(HomeScreen()); idle()
-        assertShows("Quer focar numa parte do corpo?")
-        tap("Escolher")
-        assertTrue(activity.current is QuestionnaireScreen)
-        assertShows("Quer dar prioridade a alguma parte do corpo?")
-        tap("Glúteos")
-        tap("Próximo")                    // volta direto ao resumo
-        assertShows("Resumo")
-        tap("Gerar meu programa")
-        assertTrue(activity.current is ProgramReadyScreen)
-        assertShows("Seu objetivo × seu treino")
-        assertShows("Séries focadas por semana")
-        assertShows("3 de 3 (mínimo 3)")
-        tap("Ver meu treino de hoje")
-        assertFalse(screenText().contains("Quer focar numa parte do corpo?"))
+    @Test fun `sem perfil as telas de Mais abrem e explicam o que falta`() {
+        tap("Sou personal")
+        assertTrue(activity.current is CoachScreen)
+        assertFalse(activity.fit.hasProfile())
+        for (tab in Tab.values()) {
+            activity.switchTab(tab); idle()
+            assertFalse(screenText().contains("Algo deu errado"))
+        }
+        val screens = listOf(NutritionScreen(), WaterScreen(), SleepScreen(), CardioScreen(), MobilityScreen(), SupplementsScreen(),
+            EvidenceScreen(), ToolsScreen(), ProfileScreen(), AboutScreen(), BodyLogScreen(), PhotosScreen(), PlansScreen(), NewPlanScreen())
+        for (s in screens) {
+            activity.push(s); idle()
+            assertFalse("${s.title}:\n${screenText()}", screenText().contains("Algo deu errado"))
+            assertTrue("${s.title} em branco", texts().isNotEmpty())
+            activity.pop(); idle()
+        }
+        activity.push(NutritionScreen()); idle()
+        assertShows("Precisa do seu perfil")
+        activity.push(NewPlanScreen()); idle()
+        assertFalse("o app não monta treino sozinho", screenText().contains("Gerado pelo app"))
     }
 
+    @Test fun `catalogo por grupo muscular com figura e para que serve`() {
+        tap("Já tenho meu treino")
+        tap("Montar do zero")
+        assertTrue(activity.current is PlanEditorScreen)
+        tap("＋ Exercício")
+        assertTrue(activity.current is ExercisePickerScreen)
+        assertShows("Grupos musculares")
+        assertShows("COSTAS"); assertShows("PEITO"); assertShows("GLÚTEOS"); assertShows("ABDÔMEN")
+        tap("COSTAS")
+        assertShows("Foco em costas")
+        assertShows("Bom para:")
+        assertTrue("figuras na lista", allViews().count { it is com.fitkingia.app.figure.ExerciseFigureView } >= 3)
+        tap("Como fazer")
+        assertTrue(activity.current is ExerciseInfoScreen)
+        assertShows("Para que serve")
+        assertShows("Passo a passo")
+        tap("Escolher este exercício")
+        assertTrue("volta ao editor: ${activity.current}", activity.current is PlanEditorScreen)
+        assertEquals(1, texts().count { it.text.toString().startsWith("1. ") })
+        // Voltar no grupo volta ao índice, não sai da tela.
+        tap("＋ Exercício"); tap("PEITO"); assertShows("Foco em peito")
+        activity.onBackPressed(); idle()
+        assertTrue(activity.current is ExercisePickerScreen)
+        assertShows("Grupos musculares")
+        // Busca vale em todos os grupos.
+        type("Buscar", "remada")
+        assertTrue(texts().any { it.text.toString().contains("Remada", ignoreCase = true) })
+    }
+
+    private fun allViews(v: View = activity.window.decorView): List<View> =
+        if (v is ViewGroup) listOf(v) + (0 until v.childCount).flatMap { allViews(v.getChildAt(it)) } else listOf(v)
+
     @Test fun `todas as abas e telas de Mais abrem sem erro`() {
-        answerQuestionnaire()
-        tap("Ver meu treino de hoje")
+        startWithProgram()
         for (tab in Tab.values()) {
             activity.switchTab(tab); idle()
             assertFalse(screenText().contains("Algo deu errado"))
         }
         activity.switchTab(Tab.WEEK); idle()
-        assertShows("Por que esta divisão?")
-        tap("Por que esta divisão?"); assertShows("Decisões do motor"); activity.pop(); idle()
+        assertFalse(screenText().contains("Simular"))
+        assertShows("Editar treino")
+        tap("Editar treino"); assertTrue(activity.current is PlanEditorScreen); activity.pop(); idle()
 
         val screens = listOf(NutritionScreen(), WaterScreen(), SleepScreen(), CardioScreen(), MobilityScreen(), SupplementsScreen(),
-            EvidenceScreen(), ToolsScreen(), SimulatorScreen(), ProfileScreen(), AboutScreen(), BodyLogScreen(), PhotosScreen())
+            EvidenceScreen(), ToolsScreen(), ProfileScreen(), AboutScreen(), BodyLogScreen(), PhotosScreen(), ExercisePickerScreen("Exercícios", null))
         for (s in screens) {
             activity.push(s); idle()
             assertFalse("${s.title}:\n${screenText()}", screenText().contains("Algo deu errado"))
@@ -236,18 +354,14 @@ class AppUiTest {
         tap("pts")
         assertFalse(activity.fit.program()!!.program.sessions.first().exercises.any { it.exercise.id == session.exercises.first().exercise.id })
 
-        // Simulador e ferramentas por toque.
-        activity.push(SimulatorScreen()); idle()
-        tap("3 dias"); tap("5 dias"); tap("Comparar")
-        assertShows("Treinos/semana")
+        // Ferramentas por toque.
         activity.push(NutritionScreen()); idle()
         tap("Arroz"); tap("1½")
         assertShows("Hoje")
     }
 
     @Test fun `treino perdido mostra opcoes A a D`() {
-        answerQuestionnaire()
-        tap("Ver meu treino de hoje")
+        startWithProgram()
         now = now.plusDays(2) // quarta, segunda ficou sem treino
         activity.switchTab(Tab.HOME); idle()
         assertShows("não realizado")
@@ -260,8 +374,7 @@ class AppUiTest {
     }
 
     @Test fun `na terca abre o treino de segunda pela Semana e faz hoje`() {
-        answerQuestionnaire()
-        tap("Ver meu treino de hoje")
+        startWithProgram()
         now = now.plusDays(1) // terça: a segunda ficou sem treino
         activity.switchTab(Tab.WEEK); idle()
         val monday = activity.fit.week()!!.days.first()
@@ -291,8 +404,7 @@ class AppUiTest {
     }
 
     @Test fun `troca o treino de hoje pela Home`() {
-        answerQuestionnaire()
-        tap("Ver meu treino de hoje")
+        startWithProgram()
         val before = activity.fit.week()!!.days
         val mon = before[0].session!!
         val wed = before[2].session!!
@@ -314,8 +426,7 @@ class AppUiTest {
     }
 
     @Test fun `troca permanente pela tela do dia`() {
-        answerQuestionnaire()
-        tap("Ver meu treino de hoje")
+        startWithProgram()
         activity.switchTab(Tab.WEEK); idle()
         val fri = activity.fit.week()!!.days[4].session!!
         tap("Sexta 02/10")
@@ -331,7 +442,7 @@ class AppUiTest {
         assertNull(program.sessionOn(java.time.DayOfWeek.FRIDAY))
     }
 
-    @Test fun `triagem com sinal de alerta nao gera treino`() {
+    @Test fun `triagem com sinal de alerta mostra o encaminhamento`() {
         val fit = activity.fit
         val a = fit.currentAnswers()
         // Preenche por código o mesmo que os toques fariam, com dor no peito = sim.
@@ -342,9 +453,12 @@ class AppUiTest {
         com.fitkingia.appcore.Questionnaire.applyPreset(a, com.fitkingia.appcore.Questionnaire.DAY_PRESETS[0].second)
         a.activity = com.fitkingia.core.model.ActivityLevel.LIGHT
         com.fitkingia.appcore.Questionnaire.safetyQuestions(fit.kb, a).forEach { a.safety[it.id] = it.id == "chest_pain" }
-        activity.setRoot(ProgramReadyScreen(fit.submit(a))); idle()
-        assertShows("Procure um profissional")
-        tap("Ir para o início")
+        val r = fit.submitProfileOnly(a)
+        activity.setRoot(HomeScreen()); idle()
+        activity.push(ScreeningNoticeScreen(r)); idle()
+        assertShows("Procure avaliação profissional")
+        tap("Entendi")
+        assertTrue(activity.current is HomeScreen)
         assertShows("Sem treino em uso")
     }
 }

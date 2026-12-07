@@ -2,7 +2,7 @@
 
 **Sistema de apoio à decisão para treino, composição corporal e hábitos — app Android offline, motor de regras e evidências rastreáveis.**
 
-O FitKingIA não deixa uma IA "inventar treino". O treino sai de um **motor determinístico** (regras + banco de dados + evidências) a partir de um questionário respondido só com toques — offline, no aparelho, sem custo por uso. Toda recomendação responde à pergunta *"por que você está me recomendando isso?"* com a cadeia **recomendação → regra → evidência → fonte**.
+O FitKingIA não deixa uma IA "inventar treino". No app, **o treino é o seu** (ou o do seu personal): você cola a ficha do jeito que estiver ou monta pelo catálogo, e o app segue, registra e analisa com regras e evidências — offline, no aparelho, sem custo por uso. O **motor determinístico** (regras + banco de dados + evidências) continua no projeto (CLI e análises). Toda recomendação responde à pergunta *"por que você está me recomendando isso?"* com a cadeia **recomendação → regra → evidência → fonte**.
 
 ```
 🔵 FATO        "O ACSM (2026) associou ≥10 séries/semana a mais hipertrofia."      → vem de fontes verificadas
@@ -12,8 +12,19 @@ O FitKingIA não deixa uma IA "inventar treino". O treino sai de um **motor dete
 
 ## 📱 App Android
 
-**Baixe o APK:** [`dist/FitKingIA-0.3.0.apk`](dist/FitKingIA-0.3.0.apk) (Android 8.0+, sem internet, sem conta). Instala por cima da 0.1.0/0.2.0 sem perder dados.
+**Baixe o APK:** [`dist/FitKingIA-0.4.0.apk`](dist/FitKingIA-0.4.0.apk) (Android 8.0+, sem internet, sem conta). Instala por cima da 0.1.0–0.3.0 sem perder dados.
 No celular: abrir o arquivo → permitir "instalar apps desconhecidos" para o gerenciador de arquivos/navegador → Instalar.
+
+### Novidades da 0.4.0 — cole do jeito que estiver
+
+- **Sem questionário para começar**: "Já tenho meu treino", "Meu personal me mandou um treino" e "Sou personal" abrem direto. O perfil (idade, peso, triagem de segurança) é **opcional**, em Mais → Perfil e dados; água e nutrição explicam que precisam dele. O app **não monta mais treino sozinho**: saíram "Quero que o app monte", "Gerado pelo app", o simulador e o "refazer programa" (registrar dor também não mexe no treino).
+- **Ficha colada reconhecida inteira**: dias pelo dia da semana ou "Treino A", o nome exato de cada exercício como está na ficha ("Leg Press 45º"), séries e repetições em qualquer forma ("4 séries x 10 a 12 repetições", "3 a 4 séries de 8", "4x10", "3 séries x 45 segundos a 1 minuto"), descanso, falha, RPE, bi-set/tri-set, observações e técnicas (drop, rest-pause…) e **cardio do dia**. Cada exercício fica ligado a um do app (figura, cargas, histórico): pelo nome quando há certeza, senão um **palpite pelo tipo de movimento**, marcado com ❓ para você conferir e trocar — o nome da sua ficha continua o mesmo.
+- **Revisão antes de salvar** e **editor**: "✅ Salvar e usar este treino" direto da revisão; no editor, "↕️ Reordenar dias e exercícios" com setas, "Nome no seu plano" separado do "Exercício do app" e observações do dia.
+- **Catálogo por grupo muscular**: Peito, Costas, Ombros, Bíceps, Tríceps, Antebraço, Glúteos, Quadríceps, Posterior de coxa, Adutores, Panturrilha e Abdômen — cada exercício com a figura, **para que serve** (músculo em foco, o que também trabalha, tipo de movimento e equipamento, tirados do banco) e "Como fazer". Também em Mais → Exercícios por grupo muscular.
+- **Cardio do dia** na Hoje, no dia e no treino, com "🚶 Registrar cardio" já preenchido com a atividade e os minutos do texto.
+
+![0.4.0: começo sem questionário, ficha colada com nomes exatos e palpites, conferir exercício e cardio do dia](docs/img/telas-8.png)
+![0.4.0: catálogo por grupo muscular, Costas com figura e para que serve, como fazer e reordenar](docs/img/telas-9.png)
 
 ### Novidades da 0.3.0 — o treino é seu
 
@@ -31,13 +42,13 @@ Na primeira abertura o app pergunta **como você quer treinar**: "Já tenho meu 
 
 Tudo é **por toque** — nada para digitar (exceto nomes e fichas coladas):
 
-1. **Questionário** (20 passos, alternativas e botões +/−; 12 no começo rápido): objetivo, **parte do corpo a priorizar** (ex.: glúteos), experiência, local e equipamentos, tempo de cada dia, esportes, atividade, triagem de segurança, dores, hidratação. No resumo, tocar numa linha volta à pergunta.
-2. O **motor determinístico** gera o programa (no caminho "Quero que o app monte" ou em Meus treinos → Gerado pelo app) e mostra *por quê* (divisão, dias, volume por músculo, avisos) e **"Seu objetivo × seu treino"**: em números, se a região pedida recebe dias, séries focadas e lugar no começo do treino — ou por que não deu.
+1. **Perfil (opcional)**, por toque: sexo, idade, altura, peso, objetivo, experiência, local, dias, atividade, triagem de segurança e dores. No resumo, tocar numa linha volta à pergunta.
+2. O **motor determinístico** (CLI) gera programas e mostra *por quê* e **"Seu objetivo × seu treino"**; no app ele não monta treino — quem tinha um programa gerado nas versões anteriores continua com ele, editável em Meus treinos.
 3. **Hoje**: treino do dia já ajustado; "⚡ Pouco tempo" (20–60 min) e "🙂 Como estou" (avaliação → índice de recuperação) refazem a sessão; "🔄 Trocar o treino de hoje" por outro da semana; treino perdido abre as opções A–D; água (+250/+500) e sono.
 4. **Semana**: "‹ Anterior / Próxima ›" navega entre as semanas que passaram (só consulta: o que foi feito e o que ficou sem fazer), a atual e a próxima; tocar num dia mostra o treino; "Fazer este treino hoje" (desta semana) e "Trocar com outro dia" (de hoje em diante ou na próxima semana; só nessa semana ou todas), com avisos de pernas em dias seguidos ou perto do esporte e "↩️ Desfazer".
 5. **Treino**: ilustração animada do movimento ("👁 Ver o movimento"), carga sugerida pelo seu histórico (dupla progressão), aquecimento, anilhas, séries por toque (carga, repetições, RIR), cronômetro de descanso em anel com vibração, troca de exercício, resumo com recordes, XP e confete.
 6. **Progresso**: consistência, calendário, volume semanal por músculo, 1RM estimado e tendência, sugestão de semana de descarga, recordes, peso e cintura (média móvel, IMC, cintura/altura), fotos de progresso.
-7. **Mais**: meus treinos, modo personal, relatório para o personal, cronômetro de intervalos, importar/exportar e cópia de segurança, **lembretes** (água só quando está abaixo do ritmo, treino do dia, sequência — notificações do próprio aparelho, desligadas até você ligar), nutrição (alimentos TACO por toque), água, sono, cardio, mobilidade, suplementos, evidências, simulador "e se?", anilhas/1RM/aquecimento, perfil, dores, exportar e apagar dados.
+7. **Mais**: meus treinos, modo personal, relatório para o personal, cronômetro de intervalos, importar/exportar e cópia de segurança, **lembretes** (água só quando está abaixo do ritmo, treino do dia, sequência — notificações do próprio aparelho, desligadas até você ligar), nutrição (alimentos TACO por toque), água, sono, cardio, mobilidade, suplementos, evidências, exercícios por grupo muscular, anilhas/1RM/aquecimento, perfil (opcional), dores, exportar e apagar dados.
 
 As "fotos" dos exercícios são **ilustrações animadas desenhadas pelo próprio app** (119 movimentos, todos os 125 exercícios mapeados; para iniciantes a ilustração já vem aberta no treino) — não usamos fotos de terceiros. Navegação com transições curtas, toques com mola e animações que respeitam a opção "remover animações" do Android (sem animação, a ilustração mostra o início e o fim do movimento lado a lado).
 
@@ -57,7 +68,7 @@ As "fotos" dos exercícios são **ilustrações animadas desenhadas pelo própri
 |---|---|
 | [`core`](core/) | Domínio puro em Kotlin (sem IO, sem Android). Motores: triagem de segurança, gerador de programa, seleção e substituição de exercícios, volume semanal com contagem fracionada, ajuste ao tempo, agendamento com esportes, dupla progressão, PRs, tendência de 1RM, semana de descarga, índice de recuperação, prioridade por região com checagem "objetivo × treino", fadiga, dashboard de volume, treino perdido (A–D), simulador "e se?", hidratação, nutrição, IMC/cintura-altura, flutuação de peso, anilhas, aquecimento, gamificação e "🔬 Por que isso?". |
 | [`knowledge`](knowledge/) | Banco de conhecimento: seeds JSON revisáveis → `fitness.db` (SQLite). 125 exercícios, 23 padrões de movimento, 15 divisões (inclui modelos com ênfase em glúteos e em pernas), 35 fontes verificadas, 28 afirmações (2 com evidência conflitante), 19 regras parametrizadas, alimentos TACO, 5 suplementos. Schema do `user.db`, validador de integridade e acesso SQL comum à JVM e ao Android. |
-| [`appcore`](appcore/) | Lógica do app sem Android: questionário só de toque, repositório do `user.db` e casos de uso (programa, planos próprios, ficha em texto, códigos de compartilhamento, modo personal, ajustes só de hoje, supersérie, semana, treino perdido, autorregulação, execução, PRs, XP, água, sono, nutrição, corpo, CSV, cópia de segurança, relatórios). Testado na JVM. |
+| [`appcore`](appcore/) | Lógica do app sem Android: perfil opcional só de toque, repositório do `user.db` e casos de uso (programa, planos próprios, ficha em texto com nomes exatos e palpites, catálogo por grupo muscular, códigos de compartilhamento, modo personal, ajustes só de hoje, supersérie, semana, treino perdido, autorregulação, execução, PRs, XP, água, sono, nutrição, corpo, CSV, cópia de segurança, relatórios). Testado na JVM. |
 | [`app`](app/) | App Android (telas em código, sem AndroidX) montado **sem o Android Gradle Plugin** — ver [ADR 0004](docs/adr/0004-apk-sem-agp.md). |
 | [`coach`](coach/) | IA local de conversa em português (classificador + entidades + evidências), offline. Ver [docs/IA_LOCAL.md](docs/IA_LOCAL.md). |
 | [`cli`](cli/) | `fitking`: ferramenta de terminal que exercita todos os motores e o chat. |

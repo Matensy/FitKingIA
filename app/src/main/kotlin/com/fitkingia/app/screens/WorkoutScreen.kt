@@ -84,6 +84,7 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
                 }
             }
         }
+        if (com.fitkingia.appcore.PlanText.noteLines(w.session.notes).isNotEmpty()) root.card { dayNotes(this@WorkoutScreen, w.session.notes) }
     }
 
     private fun exerciseCard(root: LinearLayout, pe: PlannedExercise, count: Int) {

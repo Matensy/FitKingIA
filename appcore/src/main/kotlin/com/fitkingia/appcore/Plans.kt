@@ -21,6 +21,11 @@ data class PlanItem(
     /** Exercício em tempo (prancha): segundos por série. */
     var holdMin: Int? = null,
     var holdMax: Int? = null,
+    /**
+     * Nome como está no plano ("Leg Press 45º", "Agachamento (Livre, Smith ou Hack)") quando difere do nome
+     * do banco. É o nome que aparece em todo o app; null = nome do banco.
+     */
+    var label: String? = null,
 )
 
 /** Um dia/treino do plano ("Treino A", "Peito e tríceps"). */
@@ -29,6 +34,8 @@ data class PlanDay(
     var name: String,
     var day: DayOfWeek? = null,
     var items: MutableList<PlanItem> = mutableListOf(),
+    /** Observações do dia como vieram no plano (ex.: "Cardio 20 minutos esteira"), uma por linha. */
+    var notes: String? = null,
 )
 
 /**
@@ -86,7 +93,16 @@ object Plans {
         }
     }
 
-    fun planned(item: PlanItem, role: SlotRole, ex: Exercise): PlannedExercise {
+    /** O exercício com o nome do plano (se houver): é o que todas as telas mostram. */
+    fun labeled(ex: Exercise, label: String?): Exercise =
+        label?.trim()?.takeIf { it.isNotEmpty() && it != ex.name }?.let { ex.copy(name = it) } ?: ex
+
+    /** Nome do plano a guardar para [e] (null quando é o próprio nome do banco). */
+    fun labelOf(e: PlannedExercise, kb: KnowledgeBase): String? =
+        e.exercise.name.takeIf { n -> kb.exerciseOrNull(e.exercise.id)?.name?.let { it != n } == true }
+
+    fun planned(item: PlanItem, role: SlotRole, ex0: Exercise): PlannedExercise {
+        val ex = labeled(ex0, item.label)
         val reps = item.repsMin.coerceIn(REPS)..item.repsMax.coerceIn(REPS).coerceAtLeast(item.repsMin.coerceIn(REPS))
         val rest = item.restSeconds.coerceIn(REST)
         val hold = if (ex.timed) (item.holdMin ?: 20)..(item.holdMax ?: item.holdMin ?: 45).coerceAtLeast(item.holdMin ?: 20) else null
@@ -108,7 +124,7 @@ object Plans {
             val roles = roles(known, kb)
             val items = known.mapIndexed { i, it -> planned(it, roles[i], kb.exercise(it.exerciseId)) }
             val budget = d.day?.let { day -> profile?.availability?.firstOrNull { it.day == day }?.minutes }
-            PlannedSession(d.key, d.name.ifBlank { "Treino" }, items, d.day, budget, clock.estimateMinutes(items))
+            PlannedSession(d.key, d.name.ifBlank { "Treino" }, items, d.day, budget, clock.estimateMinutes(items), d.notes?.trim()?.ifEmpty { null })
         }
         val focus = profile?.focus ?: TrainingFocus.HYPERTROPHY
         val tier = profile?.tier ?: TrainingTier.INTERMEDIATE
@@ -172,15 +188,15 @@ object Plans {
     }
 
     /** Programa salvo (do motor, próprio ou recebido) → rascunho editável. */
-    fun draftOf(stored: StoredProgram): PlanDraft = PlanDraft(
+    fun draftOf(stored: StoredProgram, kb: KnowledgeBase): PlanDraft = PlanDraft(
         name = stored.meta.name ?: stored.program.split.name,
         days = stored.program.sessions.map { s ->
             PlanDay(s.key, s.name, s.day, s.exercises.map { e ->
                 PlanItem(
                     e.exercise.id, e.sets, e.prescription.reps.first, e.prescription.reps.last, e.prescription.rir, e.restSeconds,
-                    e.superset, e.note, e.prescription.holdSeconds?.first, e.prescription.holdSeconds?.last,
+                    e.superset, e.note, e.prescription.holdSeconds?.first, e.prescription.holdSeconds?.last, labelOf(e, kb),
                 )
-            }.toMutableList())
+            }.toMutableList(), s.notes)
         }.toMutableList(),
         author = stored.meta.author, notes = stored.meta.notes,
         source = if (stored.meta.source == PlanSource.ENGINE) PlanSource.CUSTOM else stored.meta.source,

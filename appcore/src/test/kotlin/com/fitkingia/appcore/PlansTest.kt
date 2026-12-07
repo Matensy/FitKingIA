@@ -196,13 +196,23 @@ class PlansTest {
         assertEquals(1, p.unresolved.single().dayIndex)
     }
 
+    /** Esquema da 0.3.0 (v3): o atual sem as colunas da v4 (nome do exercício no plano e observações do dia). */
+    private fun schemaV3(schema: String): String {
+        val v3 = schema
+            .replace(Regex(""",\s*--[^\n]*\(v4\)\n\s*notes\s+TEXT"""), "")
+            .replace(Regex(""",\s*--[^\n]*Versão 4[^\n]*\n\s*label\s+TEXT"""), "")
+        assertFalse("Versão 4" in v3 || "(v4)" in v3, "o teste precisa de um esquema v3 de verdade")
+        return v3
+    }
+
     @Test fun `banco da versao 2 migra para a 3 sem perder o plano`() {
         val schema = KnowledgeDbBuilder.schema("user.sql")
-        // Esquema v2: sem as colunas e tabelas da v3.
-        var v2 = schema.substring(0, schema.indexOf("-- ---------------------------------------------------------------------------------------------\n-- Versão 3"))
+        // Esquema v2: sem as colunas e tabelas da v3 (nem da v4).
+        val v3 = schemaV3(schema)
+        var v2 = v3.substring(0, v3.indexOf("-- ---------------------------------------------------------------------------------------------\n-- Versão 3"))
             .replace(Regex(""",\s*--[^\n]*\n\s*source[^\n]*\n\s*name\s+TEXT,\n\s*author\s+TEXT,\n\s*notes\s+TEXT"""), "")
             .replace(Regex(""",\s*--[^\n]*\n\s*superset\s+TEXT"""), "")
-        v2 += schema.substring(schema.indexOf("CREATE INDEX idx_workout_sets_exercise"))
+        v2 += v3.substring(v3.indexOf("CREATE INDEX idx_workout_sets_exercise"))
         assertFalse("custom_exercises" in v2 || "superset" in v2 || "author" in v2, "o teste precisa de um esquema v2 de verdade")
         // Dados de quem usava a 0.2.0: perfil, programa do motor e um treino com séries.
         val old = TestEnv()
@@ -235,5 +245,48 @@ class PlansTest {
         app.setExerciseNote(app.program()!!.program.sessions.first().exercises.first().exercise.id, "banco no furo 4")
         assertEquals("banco no furo 4", app.exerciseNote(app.program()!!.program.sessions.first().exercises.first().exercise.id))
         assertEquals(1, app.addStudent("Carlos").let { app.students().size })
+    }
+
+    @Test fun `banco da versao 3 migra para a 4 sem perder plano treino nem exercicio proprio`() {
+        val schema = KnowledgeDbBuilder.schema("user.sql")
+        // Dados de quem usava a 0.3.0: perfil, plano próprio com supersérie, exercício personalizado, anotação e um treino.
+        val old = TestEnv()
+        old.app.submitProfileOnly(TestEnv.answers(kb = old.kb))
+        old.app.saveCustomExercise(CustomExerciseDef("custom_remada_x", "Remada no aparelho X", "horizontal_pull", "COMPOUND", "MACHINE", listOf("lats")))
+        val withCustom = FitKing(old.kb, old.db, old.clock)
+        val draft = PlanTemplates.draft(PlanTemplates.byId("upper_lower")!!, withCustom.kb)
+        draft.days[0].items[0].superset = "A"; draft.days[0].items[1].superset = "A"
+        draft.days[0].items += PlanItem(com.fitkingia.core.model.ExerciseId("custom_remada_x"), 3, 10, 12)
+        withCustom.savePlan(draft)
+        val session = withCustom.program()!!.program.sessions.first()
+        val w = withCustom.startWorkout(session, null, null)
+        withCustom.logSet(w.id, session.exercises.first().exercise.id, 1, 40.0, 10, 2)
+        withCustom.finishWorkout(w.id, null)
+        withCustom.setExerciseNote(session.exercises.first().exercise.id, "banco no furo 3")
+        val db = JdbcSqlDatabase.inMemory()
+        db.runScript(schemaV3(schema))
+        assertTrue(UserRepository(db, withCustom.kb).restoreJson(withCustom.exportJson()) > 10)
+        db.execute("PRAGMA user_version = 3")
+        UserDb.migrate(db, schema)
+        assertEquals(4, db.single("PRAGMA user_version") { it.int("user_version") })
+        UserDb.migrate(db, schema) // idempotente
+        val app = FitKing(TestEnv().kb, db, old.clock)
+        assertTrue(app.hasProfile())
+        val before = withCustom.program()!!.program.sessions
+        val after = app.program()!!.program.sessions
+        assertEquals(before.map { s -> s.key to s.exercises.map { it.exercise.id to it.superset } }, after.map { s -> s.key to s.exercises.map { it.exercise.id to it.superset } })
+        assertEquals(before.flatMap { s -> s.exercises.map { it.exercise.name } }, after.flatMap { s -> s.exercises.map { it.exercise.name } }, "sem nome do plano: nome do banco")
+        assertTrue(after.all { it.notes == null })
+        assertEquals(1, app.exerciseLogs(session.exercises.first().exercise.id).size)
+        assertEquals("banco no furo 3", app.exerciseNote(session.exercises.first().exercise.id))
+        assertEquals("Remada no aparelho X", app.kb.exercise(com.fitkingia.core.model.ExerciseId("custom_remada_x")).name)
+        // A 0.4.0 no mesmo banco: o treino colado guarda o nome do texto e o cardio do dia.
+        val pasted = app.parsePlanText("Segunda: Pernas\nLeg Press 45º: 4 séries x 10 a 12 repetições\nCardio 20 minutos esteira", "Colado")
+        app.savePlan(pasted.draft)
+        val again = FitKing(app.kb, db, old.clock).program()!!.program.sessions.single()
+        assertEquals("Leg Press 45º", again.exercises.single().exercise.name)
+        assertEquals("leg_press", again.exercises.single().exercise.id.value)
+        assertEquals("Cardio 20 minutos esteira", again.notes)
+        assertEquals("Leg Press 45º", app.planDraft()!!.days.single().items.single().label)
     }
 }

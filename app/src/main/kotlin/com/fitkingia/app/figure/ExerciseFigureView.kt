@@ -84,6 +84,8 @@ class ExerciseFigureView(
     private val heightDp: Int = 220,
     /** Nome lido pelo leitor de tela (o do exercício, quando houver). */
     description: String = motion.name,
+    /** false = miniatura parada (catálogo): não recebe toque, o toque vai para o cartão em volta. */
+    private val interactive: Boolean = true,
 ) : View(context) {
     private val drawer = AndroidFigureCanvas()
     private val bounds = FigurePainter.bounds(motion)
@@ -111,13 +113,14 @@ class ExerciseFigureView(
     val paused: Boolean get() = motion.id in pausedAt
 
     init {
-        setOnClickListener { togglePause() }
+        if (interactive) setOnClickListener { togglePause() }
         applyMode()
     }
 
     /** Toque e descrição para o leitor de tela conforme o modo (animada/parada) e a pausa. */
     private fun applyMode() {
-        isClickable = animated
+        isClickable = animated && interactive
+        if (!interactive) { contentDescription = "Ilustração: $description"; return }
         contentDescription = when {
             !animated -> "Ilustração: $description. Início do movimento à esquerda e fim à direita."
             paused -> "Ilustração animada: $description. Pausada; toque para continuar."
@@ -126,7 +129,7 @@ class ExerciseFigureView(
     }
 
     fun togglePause() {
-        if (!animated) return
+        if (!animated || !interactive) return
         val now = SystemClock.uptimeMillis()
         val since = pausedAt.remove(motion.id)
         if (since != null) offset[motion.id] = (offset[motion.id] ?: 0L) + (now - since) else pausedAt[motion.id] = now

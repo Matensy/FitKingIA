@@ -21,3 +21,5 @@
 - Plano próprio em uso (`ownPlanActive`): o app não regera nem troca exercícios sozinho; troca manual mantém a prescrição do plano. Análise do plano só avisa (`Plans.review`).
 - Formato dos códigos `FK1P:`/`FK1R:` (`ShareCodes`): mudança incompatível pede prefixo novo e leitura dos antigos; teste de ida e volta em `appcore`.
 - Campo de texto (`input`) não redesenha a tela a cada tecla: valide na hora do botão, não com `enabled` calculado no `build`.
+- O app não monta treino: nada na UI chama `submit`, `regenerate`, `reportPain`/`resolvePain` ou `engineDraft` (ficam para CLI e testes); dor no app é `notePain`/`clearPain`. Começar é `fit.start()` (perfil opcional: `started()` × `hasProfile()`); tela que precisa do perfil explica e leva ao questionário, nunca fica em branco.
+- Ficha colada (`PlanText`): o nome do texto fica como rótulo (`PlanItem.label` → `Plans.labeled`); ligação ao banco por `match` (estrito) ou `guess` (movimento + equipamento, entra em `Parsed.guessed` e aparece com ❓). Formato novo de ficha: caso em `PlanTextTest` (o treino real em `appcore/src/test/resources/planos/treino-usuario.txt` tem de continuar exato).

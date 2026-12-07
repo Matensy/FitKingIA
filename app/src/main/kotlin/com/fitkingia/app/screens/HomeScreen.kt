@@ -7,7 +7,7 @@ import com.fitkingia.app.Tab
 import com.fitkingia.app.ui.*
 import com.fitkingia.appcore.DayPlan
 import com.fitkingia.appcore.DayStatus
-import com.fitkingia.appcore.Step
+import com.fitkingia.appcore.PlanText
 import com.fitkingia.core.model.Fmt
 import com.fitkingia.core.model.SleepQuality
 import com.fitkingia.core.program.PlannedSession
@@ -61,7 +61,7 @@ class HomeScreen(
             }
             notice?.let { n -> root.reorderNotice(n, onUndo = undoAction(n) { notice = it; refresh() }) { notice = null; refresh() } }
             todayCard(root, view)
-            if (fit.showPriorityHint()) priorityHint(root) else reminderInvite(root)
+            reminderInvite(root)
         }
         waterCard(root)
         sleepCard(root)
@@ -87,29 +87,14 @@ class HomeScreen(
         }
     }
 
-    /** Novidade para quem já tinha programa: escolher uma região para priorizar (ex.: glúteos). */
-    private fun priorityHint(root: LinearLayout) = root.card(stroke = C.accent) {
-        h3("🍑 Quer focar numa parte do corpo?")
-        muted("Agora o motor monta o treino com prioridade: glúteos, pernas, costas, braços… Mais séries e mais dias para a região escolhida, sem largar o resto.", 14f)
-        buttonRow(
-            Triple("Agora não", Btn.SECONDARY) { fit.dismissPriorityHint(); refresh() },
-            Triple("Escolher", Btn.PRIMARY) {
-                fit.dismissPriorityHint()
-                push(QuestionnaireScreen(fit.currentAnswers(), startAt = Step.PRIORITY))
-            },
-            bottom = 2,
-        )
-    }
-
     private fun noProgram(root: LinearLayout) {
         root.card(stroke = C.warning) {
             h3("Sem treino em uso")
             val s = fit.screening()
             if (s != null && !s.allowsProgram) s.messages.take(4).forEach { explanation(it) }
-            body("Monte o seu, cole o do personal ou comece de um modelo — ou deixe o app montar pelo questionário.")
-            button("📋  Montar ou colar meu treino") { push(NewPlanScreen()) }
-            button("📥  Receber do personal", Btn.SECONDARY) { push(PastePlanScreen()) }
-            button("🤖  Questionário para o app montar", Btn.SECONDARY) { push(QuestionnaireScreen(fit.currentAnswers())) }
+            body("Cole o seu treino do jeito que estiver, monte escolhendo os exercícios por grupo muscular ou comece de um modelo.")
+            button("📋  Colar meu treino") { push(PastePlanScreen()) }
+            button("✍️  Montar ou usar um modelo", Btn.SECONDARY) { push(NewPlanScreen()) }
             if (fit.plans().isNotEmpty()) button("Escolher um dos meus treinos", Btn.GHOST) { push(PlansScreen()) }
         }
     }
@@ -190,6 +175,7 @@ class HomeScreen(
                 v.changes.take(8).forEach { muted("• ${it.description} — ${it.reason}") }
             }
             v.notes.forEach { explanation(it, 13f) }
+            if (PlanText.noteLines(s.notes).isNotEmpty()) { divider(); dayNotes(this@HomeScreen, s.notes) }
             space(6)
             button("▶  Começar treino") { startOrAsk(s, v.sessionId, v.readinessId) }
             buttonRow(
@@ -325,5 +311,20 @@ class ReadinessScreen : Screen() {
         root.label(title)
         root.muted(hint, 12f)
         root.chips(range.map { it to it.toString() }, { it == value }, small = true) { set(it); refresh() }
+    }
+}
+
+/**
+ * Observações do dia do plano (cardio, aquecimento, recados, como vieram na ficha) e, quando uma fala de
+ * cardio, o atalho para registrar já com a atividade e os minutos do texto.
+ */
+internal fun LinearLayout.dayNotes(from: Screen, notes: String?) {
+    val lines = PlanText.noteLines(notes)
+    if (lines.isEmpty()) return
+    label("Também neste dia")
+    lines.forEach { muted("📝 $it", 14f) }
+    lines.firstOrNull { PlanText.mentionsCardio(it) }?.let { c ->
+        val (kind, minutes) = PlanText.cardioPrefill(c)
+        button("🚶  Registrar cardio", Btn.GHOST, bottom = 4) { from.push(CardioScreen(kind, minutes)) }
     }
 }

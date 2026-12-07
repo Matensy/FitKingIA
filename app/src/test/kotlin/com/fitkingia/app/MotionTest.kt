@@ -146,7 +146,7 @@ class MotionTest {
 
     @Test fun `pagina do questionario desliza na direcao certa`() {
         assertTrue(activity.current is StartScreen)
-        tap("Quero que o app monte"); settle()
+        activity.push(QuestionnaireScreen(com.fitkingia.appcore.Answers())); settle() // Mais → Perfil e dados → Preencher perfil
         assertTrue(activity.current is QuestionnaireScreen)
         click("Li e concordo") // refresh: sem animar a tela
         assertSettled()
@@ -162,7 +162,7 @@ class MotionTest {
     }
 
     @Test fun `toque no stepper da retorno sem animar a tela`() {
-        tap("Quero que o app monte"); settle()
+        activity.push(QuestionnaireScreen(com.fitkingia.appcore.Answers())); settle() // Mais → Perfil e dados → Preencher perfil
         tap("Li e concordo"); tap("Começar")
         tap("Masculino") // avança para a idade
         settle()

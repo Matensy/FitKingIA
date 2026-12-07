@@ -37,6 +37,7 @@ object Codec {
 
     fun exercise(e: PlannedExercise): JsonObject = buildJsonObject {
         put("id", e.exercise.id.value)
+        put("name", e.exercise.name)
         put("role", e.role.name)
         put("sets", e.sets)
         put("reps", range(e.prescription.reps))
@@ -51,7 +52,8 @@ object Codec {
 
     /** Exercícios removidos do banco de conhecimento (atualização de conteúdo) são descartados. */
     fun exerciseFrom(o: JsonObject, kb: KnowledgeBase): PlannedExercise? {
-        val ex = kb.exerciseOrNull(ExerciseId(o.str("id"))) ?: return null
+        // "name": o nome como estava no plano (pode ser o do plano colado, diferente do banco).
+        val ex = kb.exerciseOrNull(ExerciseId(o.str("id")))?.let { Plans.labeled(it, o["name"]?.jsonPrimitive?.contentOrNull) } ?: return null
         val p = RepPrescription(
             reps = rangeFrom(o["reps"]!!), rir = o.int("rir"), restSeconds = rangeFrom(o["restRange"]!!),
             tempo = o.str("tempo"), holdSeconds = o["hold"]?.let(::rangeFrom),
@@ -66,6 +68,7 @@ object Codec {
         s.day?.let { put("day", it.value) }
         s.budgetMinutes?.let { put("budget", it) }
         put("est", s.estimatedMinutes)
+        s.notes?.let { put("notes", it) }
         putJsonArray("exercises") { s.exercises.forEach { add(exercise(it)) } }
     }
 
@@ -75,6 +78,7 @@ object Codec {
         day = o["day"]?.jsonPrimitive?.int?.let(DayOfWeek::of),
         budgetMinutes = o["budget"]?.jsonPrimitive?.intOrNull,
         estimatedMinutes = o.int("est"),
+        notes = o["notes"]?.jsonPrimitive?.contentOrNull,
     )
 
     fun sessions(list: List<PlannedSession>): String = JsonArray(list.map(::session)).toString()

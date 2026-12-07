@@ -35,3 +35,15 @@ fun LinearLayout.exerciseFigureToggle(ex: Exercise, shown: Boolean, onToggle: ()
         muted(if (view.animated) "Toque na figura para pausar" else "Início à esquerda, fim à direita", 12f)
     }
 }
+
+/**
+ * Miniatura parada do exercício (fim do movimento) para listas como o catálogo por grupo muscular: uma
+ * figura animada por linha pesaria; a animação fica na tela do exercício.
+ */
+fun android.view.ViewGroup.exerciseThumb(ex: Exercise, sizeDp: Int = 92): ExerciseFigureView {
+    val v = ExerciseFigureView(context, FigureMapping.motionFor(ex), heightDp = sizeDp, description = ex.name, interactive = false)
+    v.fixedFrame = 1f
+    val px = (sizeDp * context.resources.displayMetrics.density).toInt()
+    addView(v, android.widget.LinearLayout.LayoutParams(px, px))
+    return v
+}

@@ -17,33 +17,23 @@ import com.fitkingia.core.safety.ScreeningStatus
 import java.time.DayOfWeek
 
 /**
- * Questionário inicial: uma pergunta por página, respostas só por toque. No fim, o motor
- * determinístico gera o programa a partir das respostas.
- */
-/**
- * Questionário por toque. [startAt] abre direto numa pergunta (ex.: a Home sugerindo escolher uma
- * prioridade); nesse caso "Próximo" volta ao resumo em vez de passar por todas as perguntas de novo.
+ * Perfil (opcional), uma pergunta por página, respostas só por toque. Serve à triagem de segurança, às
+ * metas de água e energia e aos lembretes; o treino continua sendo o da pessoa (o app não monta treino).
+ * [startAt] abre direto numa pergunta; nesse caso "Próximo" volta ao resumo.
  */
 class QuestionnaireScreen(
     private val a: Answers,
-    private val firstRun: Boolean = false,
     startAt: Step? = null,
-    /** Começo rápido: só o perfil (sem gerar treino) e depois segue para [QuickStart]. */
-    private val quick: QuickStart? = null,
 ) : Screen() {
-    private var index = startAt?.let { Questionnaire.steps(a).indexOf(it).coerceAtLeast(0) } ?: 0
+    private var index = startAt?.let { Questionnaire.quickSteps(a).indexOf(it).coerceAtLeast(0) } ?: 0
     private var backToSummary = startAt != null
     private var busy = false
     private var hint: String? = null
 
-    private val steps get() = if (quick != null) Questionnaire.quickSteps(a) else Questionnaire.steps(a)
+    private val steps get() = Questionnaire.quickSteps(a)
     private val step get() = steps[index.coerceAtMost(steps.lastIndex)]
 
-    override val title: String get() = when {
-        quick != null -> "Seu perfil"
-        firstRun -> "Vamos montar seu treino"
-        else -> "Questionário"
-    }
+    override val title = "Seu perfil"
     override val page get() = index
 
     override fun build(root: LinearLayout) {
@@ -178,20 +168,19 @@ class QuestionnaireScreen(
 
     override fun footer(root: LinearLayout) {
         if (busy) {
-            root.text(if (quick != null) "Salvando seu perfil…" else "Gerando seu programa com o motor determinístico…", 14f, C.muted, gravity = Gravity.CENTER)
+            root.text("Salvando seu perfil…", 14f, C.muted, gravity = Gravity.CENTER)
             return
         }
         val last = step == Step.SUMMARY
         val nextLabel = when (step) {
             Step.WELCOME -> "Começar"
-            Step.SUMMARY -> if (quick != null) "Salvar perfil" else "Gerar meu programa"
+            Step.SUMMARY -> "Salvar perfil"
             Step.WAIST -> if (a.waistCm == null) "Pular" else "Próximo"
             Step.SECONDARY_GOAL -> if (a.secondaryGoal == null) "Pular" else "Próximo"
             Step.PRIORITY -> if (a.priorities.isEmpty()) "Equilibrado" else "Próximo"
             else -> "Próximo"
         }
-        if (index == 0 && firstRun) root.button(nextLabel) { next() }
-        else root.buttonRow(
+        root.buttonRow(
             Triple("Voltar", Btn.SECONDARY) { back() },
             Triple(nextLabel, Btn.PRIMARY) { if (last) submit() else next() },
         )
@@ -200,7 +189,7 @@ class QuestionnaireScreen(
     override fun onBack(): Boolean {
         if (busy) return true
         if (index > 0) { back(); return true }
-        // Aberto pela tela inicial (ou por Perfil): volta para ela; sozinho na pilha, sai do app.
+        // Aberto por Mais › Perfil: volta para lá; sozinho na pilha, sai do app.
         return pop()
     }
 
@@ -223,8 +212,8 @@ class QuestionnaireScreen(
         root.card {
             bullets(listOf(
                 "Você responde tocando nas alternativas — nada para digitar.",
-                if (quick != null) "O treino continua sendo o seu (ou o do seu personal): o app segue o plano e ajuda a registrar, adaptar o dia e acompanhar."
-                else "O treino é montado por um motor de regras com base em evidências, não inventado por IA.",
+                "O perfil é opcional. O treino continua sendo o seu (ou o do seu personal): o app segue o plano e ajuda a registrar, adaptar o dia e acompanhar.",
+                "Com o perfil, o app faz a triagem de segurança e calcula as metas de água e energia.",
                 "Cada recomendação tem um botão \"Por que isso?\" com a regra e as fontes.",
                 "Funciona offline. Seus dados ficam só neste aparelho.",
             ))
@@ -308,6 +297,7 @@ class QuestionnaireScreen(
         val kb = fit.kb
         root.card {
             fun item(k: String, v: String, step: Step, color: Int = C.text) {
+                if (step !in steps) return
                 val r = kv(k, "$v  ›", color)
                 r.isClickable = true
                 r.setOnClickListener { goTo(step) }
@@ -331,7 +321,7 @@ class QuestionnaireScreen(
             item("Triagem", if (flagged == 0) "sem alertas" else "$flagged resposta(s) \"sim\"", Step.SAFETY, if (flagged == 0) C.success else C.warning)
             if (a.pains.isNotEmpty()) item("Dor", a.pains.entries.joinToString { "${it.key.label} ${it.value}/10" }, Step.PAIN)
         }
-        root.muted("Toque numa linha para mudar a resposta. O mesmo conjunto de respostas sempre gera o mesmo programa.")
+        root.muted("Toque numa linha para mudar a resposta.")
     }
 
     /** Volta direto a uma pergunta (ex.: a partir do resumo). */
@@ -347,59 +337,14 @@ class QuestionnaireScreen(
         }
         busy = true
         refresh()
-        quick?.let { q ->
-            main.background({ fit.submitProfileOnly(a.deepCopy()) }) { r ->
-                busy = false
-                r.onSuccess { result -> main.setRoot(HomeScreen()); q.next(this, result) }
-                    .onFailure { hint = "Erro ao salvar: ${it.message}"; refresh() }
-            }
-            return
-        }
-        main.background({ fit.submit(a.deepCopy()) }) { r ->
+        main.background({ fit.submitProfileOnly(a.deepCopy()) }) { r ->
             busy = false
-            r.onSuccess { main.setRoot(ProgramReadyScreen(it)) }
-                .onFailure { hint = "Erro ao gerar: ${it.message}"; refresh() }
-        }
-    }
-}
-
-/** Resultado do questionário: programa pronto (com o porquê) ou recusa explicada. */
-class ProgramReadyScreen(private val outcome: SubmitOutcome) : Screen() {
-    override val title = "Seu programa"
-
-    override fun build(root: LinearLayout) {
-        when (val r = outcome.result) {
-            is ProgramResult.Generated -> {
-                val p = r.program
-                root.text("✅", 44f, gravity = Gravity.CENTER)
-                root.h1("Programa pronto")
-                root.body("${p.split.name} · ${p.sessions.size} treino(s) por semana · ~${p.weeklyMinutes} min/semana")
-                root.card {
-                    p.sessions.forEach { s -> kv(s.day?.ptCapitalized() ?: "—", "${s.name} · ${s.estimatedMinutes} min") }
-                }
-                if (outcome.screening.status == ScreeningStatus.CAUTION) root.card(stroke = C.warning) {
-                    h3("Liberado com cautela")
-                    outcome.screening.messages.forEach { explanation(it) }
-                }
-                val kb = fit.kb
-                root.goalSection(GoalAlignment(kb).check(p, outcome.profile), kb)
-                val warnings = p.warnings
-                if (warnings.isNotEmpty()) {
-                    root.h2("Avisos do motor")
-                    root.card(stroke = C.warning) { warnings.forEach { explanation(it) } }
-                }
-                root.h2("Por que este programa?")
-                root.card { p.explanations.forEach { explanation(it) } }
-                root.button("Ver meu treino de hoje") { main.setRoot(HomeScreen()) }
-            }
-            is ProgramResult.Refused -> {
-                root.text("⚠️", 44f, gravity = Gravity.CENTER)
-                root.h1(if (outcome.screening.status == ScreeningStatus.REFER) "Procure um profissional antes" else "Não foi possível gerar")
-                root.card(stroke = C.warning) { r.reasons.forEach { explanation(it) } }
-                root.body("Suas respostas ficaram salvas. Água, sono, peso, nutrição e o conteúdo educativo continuam disponíveis.")
-                root.button("Revisar respostas") { main.setRoot(QuestionnaireScreen(fit.currentAnswers())) }
-                root.button("Ir para o início", Btn.SECONDARY) { main.setRoot(HomeScreen()) }
-            }
+            r.onSuccess { result ->
+                main.toast("Perfil salvo")
+                if (!pop()) main.setRoot(HomeScreen())
+                // Cuidados da triagem por cima: "Entendi" volta para onde a pessoa estava.
+                if (result.status != ScreeningStatus.CLEAR) main.push(ScreeningNoticeScreen(result))
+            }.onFailure { hint = "Erro ao salvar: ${it.message}"; refresh() }
         }
     }
 }

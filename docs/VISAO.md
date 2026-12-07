@@ -2,15 +2,26 @@
 
 O FitKingIA é um **sistema de apoio à decisão** para treino, composição corporal, nutrição, hidratação e recuperação: um app Android guiado por alternativas, sete motores determinísticos e um banco de conhecimento com evidências.
 
-Desde a 0.3.0 o centro é **o treino da pessoa**: montado por ela, colado do personal ou de um modelo. O motor de regras gera um programa só quando pedido e, com um plano próprio em uso, analisa e avisa sem trocar exercícios. O que entrou veio de uma [pesquisa sobre os apps de treino mais usados](PESQUISA_APPS.md).
+Desde a 0.3.0 o centro é **o treino da pessoa**: montado por ela, colado do personal ou de um modelo. Na 0.4.0 o app deixou de montar treino: começa sem questionário (perfil opcional), lê a ficha colada em qualquer formato com os nomes exatos e oferece um catálogo por grupo muscular; o motor de regras fica na CLI e nas análises, e o plano em uso só recebe avisos, nunca troca de exercício. O que entrou veio de uma [pesquisa sobre os apps de treino mais usados](PESQUISA_APPS.md).
 
 Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, falta interface ou expansão) · ⬜ planejado
+
+## Ficha colada e catálogo (0.4.0)
+
+| Área | Status | Onde |
+|---|---|---|
+| **Começo sem questionário**: treino próprio, treino do personal, personal; perfil opcional (triagem, metas de água e energia) em Mais → Perfil | ✅ | `StartScreen`, `FitKing.start`, `QuestionnaireScreen` |
+| **Ficha colada em qualquer formato**: dias da semana ou letras, nomes exatos, séries/repetições em várias formas, descanso, falha, RPE, bi/tri-set, técnicas, cardio do dia; ligação ao banco por nome ou palpite do movimento (marcado para conferir) | ✅ | `appcore/PlanText.kt`, `PastePlanScreen`, `PasteItemScreen` |
+| **Nome da ficha × exercício do app** (rótulo guardado no `user.db` v4) e **reordenar** dias e exercícios no editor | ✅ | `Plans.labeled`, `PlanEditorScreen` |
+| **Catálogo por grupo muscular** com figura, para que serve (dados do banco) e como fazer | ✅ | `appcore/ExerciseCatalog.kt`, `ExercisePickerScreen`, `ExerciseInfoScreen` |
+| **Cardio do dia** na Hoje, no dia e no treino, com registro pré-preenchido | ✅ | `PlanText.cardioPrefill`, `dayNotes` |
+| App monta o treino (questionário completo, "Gerado pelo app", simulador, refazer programa) | removido da interface na 0.4.0 — motor segue na CLI | `core/program`, `cli` |
 
 ## Plano próprio, personal e caderno de treino (0.3.0)
 
 | Área | Status | Onde |
 |---|---|---|
-| **Começo por caminhos**: treino próprio, treino do personal, app monta, personal; questionário rápido (12 passos) para os caminhos sem motor | ✅ | `StartScreen`, `Questionnaire.quickSteps` |
+| **Começo por caminhos** (0.3.0; na 0.4.0 sem questionário) | ✅ | `StartScreen` |
 | **Meus treinos**: vários planos, um em uso; montar do zero, editar dias e exercícios (séries, repetições ou tempo, RIR, descanso, bi-set, observação); análise de volume e tempo sem mudar o plano | ✅ | `appcore/Plans.kt`, `PlanScreens.kt` |
 | **Ficha colada em texto** ("Supino 4x10", "A + B 3x12", "Prancha 3x40s"), com escolha do que não foi reconhecido | ✅ | `appcore/PlanText.kt`, `PastePlanScreen` |
 | **Modelos prontos** (7, genéricos, editáveis) | ✅ · ⬜ mover para seeds do `knowledge` com `basis` e fonte | `appcore/PlanTemplates.kt` |
@@ -50,7 +61,7 @@ Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, fal
 | **Esportes** (kickboxing etc.) no agendamento da semana | ✅ | `WeekScheduler`, `sports.json` |
 | **Dor/lesões**: sem diagnóstico, filtros por articulação, substituições | ✅ | `JointLimitation`, `SubstitutionEngine` |
 | **Treino perdido** (A mover · B incorporar · C ignorar · D recalcular) | ✅ | `MissedWorkoutPlanner` |
-| **Simulador "E se?"** (dias, tempo, casa × academia) | ✅ | `ProgramSimulator` |
+| **Simulador "E se?"** (dias, tempo, casa × academia) | ✅ no `core` · fora do app desde a 0.4.0 | `ProgramSimulator` |
 | **Semana de descarga (deload)** sugerida por queda persistente + prontidão baixa | ✅ | `DeloadAdvisor` |
 | **Hidratação**: meta, registro +250/+500 ml | ✅ | `core/hydration` |
 | **Lembretes locais** (água abaixo do ritmo, treino do dia, sequência), sem servidor | ✅ | `appcore/Reminders.kt`, `app/notify`, `NotificationsScreen` |
@@ -90,5 +101,5 @@ Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, fal
 | Testes de unidade, integração, banco, motor de regras, geração (216 cenários), prioridade por região (~300 cenários), questionário (90 combinações), UI (Robolectric), regressão e diálogo | ✅ ~920 testes |
 | Banco distribuído não vazio (`fitness.db`) separado do `user.db` | ✅ |
 | Privacidade: local, consentimento, exportar (JSON e CSV), cópia de segurança e restauração, apagar dados, sem permissão de internet | ✅ · ⬜ criptografia (SQLCipher) |
-| App Android (Kotlin, telas em código, SQLite do sistema) — APK em `dist/` | ✅ v0.3.0 — ver [ADR 0004](adr/0004-apk-sem-agp.md) |
+| App Android (Kotlin, telas em código, SQLite do sistema) — APK em `dist/` | ✅ v0.4.0 — ver [ADR 0004](adr/0004-apk-sem-agp.md) |
 | Checagem de API do Android 8 no build | ✅ `:app:checkAndroidApi` |

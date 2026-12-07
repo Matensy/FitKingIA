@@ -7,14 +7,12 @@ import com.fitkingia.app.figure.exerciseFigureCard
 import com.fitkingia.app.ui.*
 import com.fitkingia.appcore.DayPlan
 import com.fitkingia.appcore.DayStatus
-import com.fitkingia.appcore.Step
 import com.fitkingia.core.explain.WhyReport
 import com.fitkingia.core.knowledge.VerificationStatus
 import com.fitkingia.core.model.Fmt
 import com.fitkingia.core.model.Joint
 import com.fitkingia.core.program.PlannedExercise
 import com.fitkingia.core.program.PlannedSession
-import com.fitkingia.core.program.ProgramResult
 import com.fitkingia.core.program.pt
 import com.fitkingia.core.program.ptCapitalized
 import java.time.LocalDate
@@ -40,7 +38,7 @@ class WeekScreen(
         val ws = shown?.let { fit.weekStart(it) }?.takeIf { it in weeks } ?: current
         val week = fit.week(ws)
         if (week == null) {
-            root.card { body("Ainda não há programa. Responda o questionário para gerar um."); button("Abrir questionário") { push(QuestionnaireScreen(fit.currentAnswers())) } }
+            root.card { body("Ainda não há treino em uso. Cole o seu ou monte escolhendo os exercícios."); button("📋  Colar ou montar meu treino") { push(NewPlanScreen()) } }
             return
         }
         val i = weeks.indexOf(ws)
@@ -70,9 +68,9 @@ class WeekScreen(
             val programDay = if (past) null else p.sessions.firstOrNull { it.key == d.session?.key }?.day
             dayCard(root, d, programDay, remarked)
         }
-        root.buttonRow(
-            Triple("🔬 Por que esta divisão?", Btn.SECONDARY) { push(ProgramWhyScreen()) },
-            Triple("🧪 Simular", Btn.SECONDARY) { push(SimulatorScreen()) },
+        if (!past) root.buttonRow(
+            Triple("✏️ Editar treino", Btn.SECONDARY) { fit.planDraft()?.let { push(PlanEditorScreen(it)) } },
+            Triple("📋 Meus treinos", Btn.SECONDARY) { push(PlansScreen()) },
         )
     }
 
@@ -195,7 +193,7 @@ class ExerciseScreen(private val session: PlannedSession?, private val pe: Plann
         root.buttonRow(
             Triple(if (fav) "★ Favorito" else "☆ Favoritar", Btn.GHOST) { fit.setExercisePreference(ex.id, if (fav) null else "favorite"); refresh() },
             Triple("🚫 Não quero", Btn.GHOST) {
-                main.confirm("Excluir ${ex.name}?", "O motor não vai mais escolher este exercício. Escolha um substituto agora.", "Excluir e trocar") {
+                main.confirm("Excluir ${ex.name}?", "Ele fica marcado como \"não quero\" e sai das sugestões de troca. Escolha um substituto agora.", "Excluir e trocar") {
                     fit.setExercisePreference(ex.id, "excluded")
                     push(SwapScreen(session, pe, null))
                 }
@@ -231,44 +229,6 @@ class WhyScreen(private val report: WhyReport) : Screen() {
             }
         }
         root.muted("🔵 fato com fonte · 🟢 regra do sistema. Nenhuma prescrição é gerada por IA.")
-    }
-}
-
-class ProgramWhyScreen : Screen() {
-    override val title = "Por que este programa?"
-
-    override fun build(root: LinearLayout) {
-        val sp = fit.program() ?: return
-        val p = sp.program
-        root.h2("${p.split.name} · ${p.focus.label} · ${p.tier.label}", top = 0)
-        root.muted("Gerado em ${Dates.short(sp.createdAt.toLocalDate())} com o conhecimento ${sp.kbVersion}.")
-        val kb = fit.kb
-        fit.goalCheck()?.let { report ->
-            root.goalSection(report, kb) { push(QuestionnaireScreen(fit.currentAnswers(), startAt = Step.PRIORITY)) }
-        }
-        val warnings = p.warnings
-        if (warnings.isNotEmpty()) { root.h2("Avisos"); root.card(stroke = C.warning) { warnings.forEach { explanation(it) } } }
-        root.h2("Decisões do motor")
-        root.card { p.explanations.forEach { explanation(it) } }
-        root.h2("Volume semanal planejado")
-        root.card {
-            fit.kb.trackedMuscles.forEach { m ->
-                val v = p.weeklyVolume[m.id] ?: 0.0
-                val t = p.volumeTargets[m.id] ?: return@forEach
-                kv(m.name, "${Fmt.num(v)} séries (${Fmt.num(t.min)}–${Fmt.num(t.max)})", if (v + 1e-9 < t.min) C.warning else C.text)
-            }
-        }
-        root.button("Gerar o programa de novo", Btn.SECONDARY) {
-            main.confirm(
-                "Gerar de novo?",
-                "O motor refaz o programa a partir do seu perfil atual. Trocas manuais de exercício serão perdidas, e trocas de dia " +
-                    "“só esta semana” voltam ao normal. A ordem de dias que você escolheu para todas as semanas continua, " +
-                    "se o programa novo tiver os mesmos treinos nos mesmos dias.",
-                "Gerar",
-            ) {
-                main.background({ fit.regenerate() }) { r -> r.onSuccess { main.toast(if (it is ProgramResult.Generated) "Programa atualizado" else "Não foi possível gerar") }; refresh() }
-            }
-        }
     }
 }
 
@@ -341,23 +301,12 @@ class PainScreen(private val session: PlannedSession?, private val pe: PlannedEx
             main.toast("Treino de hoje ajustado para poupar o ${j.label}")
             main.setRoot(HomeScreen())
         }
-        if (fit.ownPlanActive()) {
-            root.button("Registrar a dor no perfil", Btn.GHOST) {
-                main.background({ fit.reportPain(j, severity) }) { _ ->
-                    main.toast("Dor registrada no perfil. Seu plano não muda — use \"Dor hoje\" nos dias em que precisar.")
-                    refresh()
-                }
-            }
-            root.muted("Seu plano é seu (ou do seu personal): o app não troca exercícios dele sozinho. Converse com quem montou o plano se a dor continuar.")
-        } else {
-            root.button("Registrar dor e refazer o programa", Btn.GHOST) {
-                main.background({ fit.reportPain(j, severity) }) { r ->
-                    r.onSuccess { main.toast("Dor registrada; programa refeito com a restrição") }
-                    main.switchTab(Tab.WEEK)
-                }
-            }
-            root.muted("A dor registrada fica no seu perfil. Quando melhorar, marque \"Dor melhorou\" em Mais → Perfil.")
+        root.button("Registrar a dor no perfil", Btn.GHOST) {
+            fit.notePain(j, severity)
+            main.toast("Dor registrada. Seu treino não muda — use \"Dor hoje\" nos dias em que precisar.")
+            refresh()
         }
+        root.muted("O treino é seu (ou do seu personal): o app não troca exercícios dele sozinho. Converse com quem montou o plano se a dor continuar. Quando melhorar, marque \"Dor melhorou\" em Mais → Perfil e dados.")
     }
 }
 

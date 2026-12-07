@@ -420,7 +420,7 @@ object Reminders {
 
     fun context(fit: FitKing): ReminderContext {
         val now = fit.clock.now()
-        if (!fit.hasProfile()) return ReminderContext(now, hasProfile = false)
+        if (!fit.started()) return ReminderContext(now, hasProfile = false)
         val water = fit.water()
         val today = fit.todayView()
         val unfinished = today?.unfinished?.takeIf { it.startedAt.toLocalDate() == now.toLocalDate() }
@@ -467,7 +467,7 @@ object Reminders {
     // -------------------------------------------------------------------------------------
 
     fun showInvite(fit: FitKing): Boolean =
-        fit.hasProfile() && fit.repo.pref(ReminderSettings.KEY_INVITE) == null && !settings(fit).anyEnabled && fit.program() != null
+        fit.started() && fit.repo.pref(ReminderSettings.KEY_INVITE) == null && !settings(fit).anyEnabled && fit.program() != null
 
     /**
      * "Ligar": água no ritmo da meta e o treino do dia, com os horários que já estavam salvos (padrão:
@@ -482,6 +482,6 @@ object Reminders {
 
     /** "Agora não" (ou permissão negada): não pergunta de novo; Mais › Lembretes continua disponível. */
     fun dismissInvite(fit: FitKing) {
-        if (fit.hasProfile()) fit.repo.setPref(ReminderSettings.KEY_INVITE, "dismissed")
+        if (fit.started()) fit.repo.setPref(ReminderSettings.KEY_INVITE, "dismissed")
     }
 }

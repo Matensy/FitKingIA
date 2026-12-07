@@ -51,6 +51,7 @@ object ShareCodes {
             putJsonArray("days") {
                 for (d in draft.days) addJsonObject {
                     put("key", d.key); put("name", d.name); d.day?.let { put("day", it.value) }
+                    d.notes?.takeIf { it.isNotBlank() }?.let { put("notes", it) }
                     putJsonArray("items") {
                         for (i in d.items) addJsonObject {
                             put("id", i.exerciseId.value)
@@ -59,6 +60,7 @@ object ShareCodes {
                             put("rir", i.rir); put("rest", i.restSeconds)
                             i.superset?.let { put("ss", it) }; i.note?.let { put("note", it) }
                             if (i.holdMin != null) putJsonArray("h") { add(i.holdMin); add(i.holdMax ?: i.holdMin) }
+                            i.label?.takeIf { it.isNotBlank() }?.let { put("l", it) }
                         }
                     }
                 }
@@ -90,9 +92,10 @@ object ShareCodes {
                         id, i.int("s"), r?.get(0)?.jsonPrimitive?.int ?: 8, r?.get(1)?.jsonPrimitive?.int ?: 12,
                         i["rir"]?.jsonPrimitive?.intOrNull ?: 2, i["rest"]?.jsonPrimitive?.intOrNull ?: 90,
                         i["ss"]?.jsonPrimitive?.contentOrNull, i["note"]?.jsonPrimitive?.contentOrNull,
-                        h?.get(0)?.jsonPrimitive?.int, h?.get(1)?.jsonPrimitive?.int,
+                        h?.get(0)?.jsonPrimitive?.int, h?.get(1)?.jsonPrimitive?.int, i["l"]?.jsonPrimitive?.contentOrNull,
                     )
                 }.toMutableList(),
+                d["notes"]?.jsonPrimitive?.contentOrNull,
             )
         }.toMutableList()
         val draft = PlanDraft(

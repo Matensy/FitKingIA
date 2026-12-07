@@ -51,8 +51,10 @@ data class RepPrescription(
     /** Preenchido para exercícios em tempo (prancha, carregamentos): a série é em segundos. */
     val holdSeconds: IntRange? = null,
 ) {
-    /** "8–12" ou "20–45 s". */
-    val target: String get() = holdSeconds?.let { "${it.first}–${it.last} s" } ?: "${reps.first}–${reps.last}"
+    /** "8–12", "10" (faixa de um número só, comum em fichas: "4x10"), "30–45 s" ou "40 s". */
+    val target: String get() = holdSeconds?.let { "${span(it)} s" } ?: span(reps)
+
+    private fun span(r: IntRange) = if (r.first == r.last) "${r.first}" else "${r.first}–${r.last}"
 }
 
 data class PrescriptionRules(

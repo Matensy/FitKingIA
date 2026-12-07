@@ -25,6 +25,8 @@ data class PlannedSession(
     val day: DayOfWeek? = null,
     val budgetMinutes: Int? = null,
     val estimatedMinutes: Int = 0,
+    /** Observações do dia como vieram no plano (ex.: "Cardio 20 minutos esteira"), uma por linha. */
+    val notes: String? = null,
 )
 
 data class Program(

@@ -25,7 +25,7 @@ Legenda: **P0** = todos os líderes têm · **P1** = diferencial forte · **P2**
 | Timers EMOM/AMRAP/Tabata [17] | P1 | **Cronômetro de intervalos** com bipe nas trocas e tela sempre ligada enquanto roda. |
 | Importar CSV de outros apps [11][29] | P0 | **Importar histórico** (Strong, Hevy, planilha em português): reconhece as colunas pelo nome, separador `,` ou `;`, libras → kg, RPE → RIR, aquecimento, exercício por tempo. Nomes que o app não reconhece você escolhe. Reimportar o mesmo arquivo não duplica (treino identificado pelo horário de início) [30]. |
 | Exportar e backup [22] | P0 | **Exportar CSV** no formato do Strong (abre em outros apps e planilhas) e **cópia de segurança** completa (JSON) com **restauração** — salvos onde você escolher (Drive, computador, pasta). |
-| Começar rápido | — | Primeira abertura com quatro caminhos: "Já tenho meu treino", "Meu personal me mandou um treino", "Quero que o app monte" (questionário completo) e "Sou personal". Os três primeiros pedem só o essencial (triagem de segurança, peso, dias). |
+| Começar rápido | — | Primeira abertura com caminhos: "Já tenho meu treino", "Meu personal me mandou um treino" e "Sou personal". Na 0.4.0 nenhum pede questionário: o perfil (triagem de segurança, peso, dias) é opcional, em Mais → Perfil e dados, e o caminho "Quero que o app monte" saiu. |
 
 ## O que ficou para depois (e por quê)
 

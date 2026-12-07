@@ -25,6 +25,11 @@ Guiada por uma [pesquisa sobre os apps de treino mais usados](PESQUISA_APPS.md).
 - Só hoje: outro lugar e dor; bi-set no treino; anotação fixa por exercício.
 - Calendário, relatório do mês, CSV (importar/exportar), cópia de segurança e restauração, cronômetro de intervalos.
 
+## ✅ Fase 2.3 — Cole do jeito que estiver (concluída, v0.4.0)
+- Começo sem questionário; perfil opcional; o app não monta mais treino (motor só na CLI e nas análises).
+- Ficha colada em qualquer formato com nomes exatos, palpites marcados para conferir, cardio e observações do dia (`user.db` v4).
+- Editor com reordenar dias e exercícios e "nome no seu plano"; catálogo por grupo muscular com figura e para que serve.
+
 ## Fase 3 — Próximos passos do app
 - Modelos prontos como seeds do `knowledge` (com `basis` e fonte), em vez de estruturas no `appcore`.
 - Tipos de série (drop, falha), progressão configurável por exercício (parâmetros no `rules.json`), inventário de anilhas e halteres por academia.

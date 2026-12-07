@@ -10,10 +10,8 @@ import com.fitkingia.core.knowledge.Food
 import com.fitkingia.core.knowledge.Stance
 import com.fitkingia.core.knowledge.VerificationStatus
 import com.fitkingia.core.model.*
-import com.fitkingia.core.planning.ProgramSimulator
 import com.fitkingia.core.planning.Scenario
 import com.fitkingia.core.planning.Simulation
-import com.fitkingia.core.program.ProgramResult
 import com.fitkingia.core.program.pt
 import com.fitkingia.core.tools.WarmupGenerator
 import java.io.File
@@ -26,6 +24,13 @@ private fun Screen.factCard(root: LinearLayout, id: String) {
     root.card(onClick = { push(ClaimScreen(ClaimId(id))) }) { explanation(fact(id), 13f); muted("Toque para ver as fontes", 12f) }
 }
 
+/** Tela que depende do perfil (opcional): explica o porquê e leva ao questionário. */
+private fun Screen.profileInvite(root: LinearLayout, what: String) = root.card(stroke = C.accent) {
+    h3("Precisa do seu perfil")
+    muted("Para calcular $what, o app usa idade, altura, peso e rotina. O perfil é opcional e fica só neste aparelho.", 14f)
+    button("Preencher perfil", bottom = 2) { push(QuestionnaireScreen(fit.currentAnswers())) }
+}
+
 class MoreScreen : Screen() {
     override val title = "Mais"
     override val tab = Tab.MORE
@@ -36,6 +41,7 @@ class MoreScreen : Screen() {
         root.label("Treino")
         item("📋", "Meus treinos", "Seus planos: montar, editar, colar, modelos prontos e qual está em uso") { PlansScreen() }
         item("📥", "Receber treino ou relatório", "Cole a mensagem do personal (texto ou código)") { PastePlanScreen() }
+        item("📚", "Exercícios por grupo muscular", "Peito, costas, glúteos… com figura, para que serve e como fazer") { ExercisePickerScreen("Exercícios", null) }
         item("📤", "Relatório para o personal", "Mande o que você fez na semana, com cargas") { SendReportScreen() }
         item("🏋️", "Modo personal", "Alunos, planos e relatórios — sem servidor") { CoachScreen() }
         item("⏱️", "Cronômetro de intervalos", "EMOM, Tabata, AMRAP e intervalos livres") { IntervalTimerScreen() }
@@ -48,12 +54,11 @@ class MoreScreen : Screen() {
         item("🔔", "Lembretes", "Água, treino do dia e sequência, no seu horário") { NotificationsScreen() }
         root.label("Ferramentas")
         item("🧮", "Anilhas, 1RM e aquecimento", "Calculadoras rápidas") { ToolsScreen() }
-        item("🧪", "Simulador \"e se?\"", "Compare 3×5 dias, 45×60 min, casa × academia") { SimulatorScreen() }
         root.label("Conhecimento")
         item("💊", "Suplementos", "Informação baseada em evidência (não é prescrição)") { SupplementsScreen() }
         item("🔬", "Evidências", "Fontes, afirmações e regras usadas pelo motor") { EvidenceScreen() }
         root.label("Você")
-        item("👤", "Perfil e dados", "Refazer questionário, dores, apagar dados") { ProfileScreen() }
+        item("👤", "Perfil e dados", "Perfil (opcional), triagem, dores, exportar e apagar dados") { ProfileScreen() }
         item("💾", "Importar, exportar e cópia de segurança", "CSV de outros apps, histórico em planilha, backup e restauração") { DataScreen() }
         item("ℹ️", "Sobre o FitKingIA", "Como funciona, avisos e privacidade") { AboutScreen() }
     }
@@ -65,7 +70,7 @@ class NutritionScreen : Screen() {
     private var food: Food? = null
 
     override fun build(root: LinearLayout) {
-        val n = fit.nutrition() ?: return
+        val n = fit.nutrition() ?: run { profileInvite(root, "as metas de energia e proteína"); return }
         val t = n.targets
         root.card {
             label("Meta estimada · ${t.energyGoal.label}")
@@ -115,7 +120,7 @@ class WaterScreen : Screen() {
     override val title = "Água"
 
     override fun build(root: LinearLayout) {
-        val w = fit.water() ?: return
+        val w = fit.water() ?: run { profileInvite(root, "a meta de água (pelo seu peso)"); return }
         root.text("${Fmt.int(w.progress.consumedMl)} / ${Fmt.int(w.target.totalMl)} ml", 26f, bold = true)
         root.bar(w.progress.pct / 100.0, if (w.progress.pct >= 100) C.success else C.fact, height = 12, bottom = 12)
         root.buttonRow(
@@ -168,10 +173,11 @@ class SleepScreen : Screen() {
     }
 }
 
-class CardioScreen : Screen() {
+/** Cardio: minutos da semana e registro. [kind0]/[minutes0] vêm da observação do dia ("Cardio 20 min esteira"). */
+class CardioScreen(kind0: String? = null, minutes0: Int? = null) : Screen() {
     override val title = "Cardio"
-    private var kind: String? = null
-    private var minutes: Int? = null
+    private var kind: String? = kind0?.takeIf { it in KINDS }
+    private var minutes: Int? = minutes0
 
     override fun build(root: LinearLayout) {
         val all = fit.cardio()
@@ -186,7 +192,7 @@ class CardioScreen : Screen() {
         root.label("Atividade")
         root.chips(KINDS.map { it to it }, { it == kind }) { kind = it; refresh() }
         root.label("Duração")
-        root.chips(listOf(10, 15, 20, 30, 45, 60, 90).map { it to "$it min" }, { it == minutes }, small = true) { minutes = it; refresh() }
+        root.chips((listOf(10, 15, 20, 30, 45, 60, 90) + listOfNotNull(minutes)).distinct().sorted().map { it to "$it min" }, { it == minutes }, small = true) { minutes = it; refresh() }
         if (kind != null && minutes != null) {
             root.label("Intensidade")
             root.chips(listOf(3 to "Leve", 5 to "Moderada", 7 to "Forte", 9 to "Muito forte"), { false }) { rpe ->
@@ -339,44 +345,6 @@ class ClaimScreen(private val id: ClaimId) : Screen() {
     }
 }
 
-class SimulatorScreen : Screen() {
-    override val title = "Simulador \"e se?\""
-    private val chosen = linkedSetOf<String>()
-    private var result: Simulation? = null
-    private var busy = false
-
-    override fun build(root: LinearLayout) {
-        root.muted("Roda o mesmo motor para outros cenários e compara volume e tempo. Nenhum cenário é \"o melhor\" para todo mundo.", 14f)
-        val options = listOf("2 dias", "3 dias", "4 dias", "5 dias", "6 dias", "30 min", "45 min", "60 min", "90 min") + fit.kb.environments.map { it.name }
-        root.chips(options.map { it to it }, { it in chosen }, small = true) { if (!chosen.add(it)) chosen.remove(it); refresh() }
-        root.button(if (busy) "Simulando…" else "Comparar", enabled = chosen.isNotEmpty() && !busy) {
-            busy = true; refresh()
-            val scenarios = chosen.map { scenario(it) }
-            main.background({ fit.simulate(scenarios) }) { r -> busy = false; result = r.getOrNull(); refresh() }
-        }
-        val sim = result ?: return
-        val kb = fit.kb
-        for (row in sim.rows) {
-            root.card {
-                h3(row.scenario)
-                row.refusal?.let { muted(it); return@card }
-                kv("Divisão", row.splitName ?: "—")
-                kv("Treinos/semana", row.trainingDays.toString())
-                kv("Tempo/semana", "${row.weeklyMinutes} min")
-                kv("Abaixo do mínimo", if (row.belowMinimum.isEmpty()) "nenhum músculo" else row.belowMinimum.joinToString { kb.muscleName(it).lowercase() },
-                    if (row.belowMinimum.isEmpty()) C.success else C.warning)
-            }
-        }
-        root.explanation(sim.note)
-    }
-
-    private fun scenario(label: String): Scenario {
-        Regex("(\\d) dias").matchEntire(label)?.let { return ProgramSimulator.days(it.groupValues[1].toInt()) }
-        Regex("(\\d+) min").matchEntire(label)?.let { return ProgramSimulator.minutes(it.groupValues[1].toInt()) }
-        return ProgramSimulator.environment(fit.kb.environments.first { it.name == label })
-    }
-}
-
 class ToolsScreen : Screen() {
     override val title = "Ferramentas"
     private var target = 60.0
@@ -428,9 +396,12 @@ class ProfileScreen : Screen() {
 
     override fun build(root: LinearLayout) {
         val p = fit.profile()
-        if (p == null) { root.button("Responder questionário") { push(QuestionnaireScreen(fit.currentAnswers())) }; return }
         val kb = fit.kb
-        root.card {
+        if (p == null) root.card(stroke = C.accent) {
+            h3("Perfil (opcional)")
+            muted("O app segue o seu treino sem perfil. Preenchendo, ele faz a triagem de segurança e calcula as metas de água, energia e proteína.", 14f)
+            button("Preencher perfil", bottom = 2) { push(QuestionnaireScreen(fit.currentAnswers())) }
+        } else root.card {
             kv("Idade", "${p.age} anos"); kv("Altura", "${p.heightCm.toInt()} cm"); kv("Peso", "${Fmt.num(p.weightKg)} kg")
             kv("Objetivo", p.primaryGoal.label); p.secondaryGoal?.let { kv("Secundário", it.label) }
             kv("Experiência", p.experience.label); kv("Local", p.environment?.let { kb.environment(it).name } ?: "—")
@@ -443,26 +414,18 @@ class ProfileScreen : Screen() {
             text(s.status.label, 16f, bold = true)
             s.messages.forEach { explanation(it, 13f) }
         }
-        if (p.limitations.isNotEmpty()) {
+        val pains = fit.pains()
+        if (pains.isNotEmpty()) {
             root.h2("Dores registradas")
-            p.limitations.forEach { l ->
+            pains.forEach { l ->
                 root.card(bottom = 8) {
                     text("${l.joint.label.replaceFirstChar { it.uppercase() }} · ${l.severity}/10", 15f, bold = true)
-                    button("Dor melhorou — liberar exercícios", Btn.SECONDARY) {
-                        main.background({ fit.resolvePain(l.joint) }) { r -> r.onSuccess { main.toast(if (it != null) "Programa refeito" else "Dor removida do perfil") }; refresh() }
-                    }
+                    button("Dor melhorou", Btn.SECONDARY) { fit.clearPain(l.joint); main.toast("Dor removida do perfil"); refresh() }
                 }
             }
+            root.muted("Registrar dor não muda o seu treino: no dia, use \"Dor hoje\" para trocar só o que pesa.", 12f)
         }
-        root.button("Refazer questionário") { push(QuestionnaireScreen(fit.currentAnswers())) }
-        if (fit.ownPlanActive()) {
-            root.muted("Seu plano em uso foi montado por você ou recebido: o app não o troca. Para usar um gerado pelo motor, vá em Meus treinos → Novo plano → Gerado pelo app.", 12f)
-        } else root.button("Gerar o programa de novo", Btn.SECONDARY) {
-            main.background({ fit.regenerate() }) { r ->
-                main.toast(if (r.getOrNull() is ProgramResult.Generated) "Programa atualizado" else "Não foi possível gerar — veja a triagem")
-                refresh()
-            }
-        }
+        if (p != null) root.button("Editar perfil") { push(QuestionnaireScreen(fit.currentAnswers())) }
         root.space(16)
         root.button("Exportar meus dados (JSON)", Btn.SECONDARY) {
             val name = "fitkingia-dados-${fit.clock.now().toLocalDate()}.json"
@@ -497,8 +460,8 @@ class AboutScreen : Screen() {
         root.card {
             h3("Como funciona")
             bullets(listOf(
-                "Você responde o questionário só tocando nas alternativas.",
-                "Um motor de regras determinístico monta o programa: mesmas respostas, mesmo programa.",
+                "O treino é o seu (ou o do seu personal): cole a ficha do jeito que estiver ou monte pelo catálogo.",
+                "O app segue o plano como está: sugere cargas pelo seu histórico, ajusta o dia quando você pede e só avisa — não troca seus exercícios.",
                 "As regras ficam num banco de conhecimento com fontes e data de revisão.",
                 "Nada é inventado por IA: o app não usa modelos de linguagem nem internet.",
                 "Cada recomendação mostra o porquê: 🔵 fato com fonte · 🟢 regra do sistema.",

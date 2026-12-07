@@ -191,7 +191,7 @@ class DataScreen : Screen() {
                             val n = fit.restoreBackup(text)
                             main.reloadFit()
                             main.toast("Cópia restaurada ($n registros)")
-                            main.setRoot(if (main.fit.hasProfile()) HomeScreen() else StartScreen())
+                            main.setRoot(if (main.fit.started()) HomeScreen() else StartScreen())
                         } catch (e: IllegalArgumentException) { main.toast(e.message ?: "Arquivo inválido") }
                     }
                 }

@@ -118,8 +118,8 @@ class ScreenshotTest {
         Questionnaire.safetyQuestions(fit.kb, ans).forEach { ans.safety[it.id] = false }
         ans.waistCm = 94
         qs.goTo(com.fitkingia.appcore.Step.SUMMARY); shot("03c_resumo")
-        val outcome = fit.submit(ans)
-        a.setRoot(ProgramReadyScreen(outcome)); shot("04_programa_pronto")
+        // Programa salvo por código (como o de quem vem da versão anterior): o app não monta mais treino pela tela.
+        fit.submit(ans)
         now = LocalDateTime.of(2026, 10, 1, 18, 0) // quinta
         fit.addWater(1250)
         a.setRoot(HomeScreen()); shot("05_hoje")
@@ -154,7 +154,6 @@ class ScreenshotTest {
         a.push(WhyScreen(fit.why.forExercise(fit.program()!!.program, pe.exercise.id))); shot("12_por_que")
         a.setRoot(WaterScreen()); shot("13_agua")
         a.setRoot(ToolsScreen()); shot("14_ferramentas")
-        val sim = SimulatorScreen(); a.setRoot(sim)
         a.setRoot(ProfileScreen()); shot("15_perfil")
 
         // Semana: qualquer dia abre a tela do dia (perdido, feito, futuro) e dá para trocar a ordem.
@@ -171,17 +170,6 @@ class ScreenshotTest {
         click(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "Trocar →"); shot("21_hoje_trocado")
         now = LocalDateTime.of(2026, 10, 3, 9, 0) // sábado, descanso
         a.setRoot(HomeScreen()); shot("22_descanso_fazer_hoje")
-        // Prioridade por região: a amiga que quer treinar glúteo (4 dias, academia completa).
-        val g = fit.currentAnswers()
-        Questionnaire.selectSex(g, Sex.FEMALE)
-        g.primaryGoal = Goal.HYPERTROPHY; g.secondaryGoal = null; g.sports.clear()
-        Questionnaire.applyPreset(g, mapOf(DayOfWeek.MONDAY to 60, DayOfWeek.TUESDAY to 60, DayOfWeek.THURSDAY to 60, DayOfWeek.FRIDAY to 60))
-        Questionnaire.togglePriority(g, BodyRegion.GLUTES)
-        Questionnaire.safetyQuestions(fit.kb, g).forEach { g.safety[it.id] = false }
-        val gq = QuestionnaireScreen(g, startAt = com.fitkingia.appcore.Step.PRIORITY)
-        a.setRoot(gq); shot("30_prioridade")
-        a.setRoot(ProgramReadyScreen(fit.submit(g))); shot("31_programa_gluteos")
-        a.setRoot(ProgramWhyScreen()); shot("32_por_que_programa")
         // Lembretes: água a cada 2 h e treino às 18h ligados, motivação desligada (permissão já concedida).
         shadowOf(a.application).grantPermissions(com.fitkingia.app.notify.Notifier.PERMISSION)
         com.fitkingia.appcore.Reminders.save(fit, com.fitkingia.appcore.ReminderSettings(waterEnabled = true, workoutEnabled = true))
@@ -205,8 +193,15 @@ class ScreenshotTest {
         val draft = com.fitkingia.appcore.PlanTemplates.draft(ul, fit.kb)
         a.push(PlanEditorScreen(draft)); shot("63_editor")
         a.push(PlanItemScreen(draft, 0, 4) {}); shot("64_exercicio_do_plano")
-        a.setRoot(PastePlanScreen("TREINO A\nSupino reto 4x10\nCrucifixo 3x12-15 descanso 60s\nRosca marciana 3x12\nTREINO B\nAgachamento livre 4x8-10\nCadeira extensora 3x12")); shot("65_colar_texto")
+        a.pop(); click(a.window.decorView, "Reordenar dias e exercícios"); shot("63b_editor_reordenar")
+        a.setRoot(StartScreen()); shot("59_comeco_sem_questionario")
+        // O treino do usuário, colado como veio do WhatsApp: nomes exatos, cardio do dia e palpites marcados.
+        val userPlan = listOf("../appcore", "appcore").map { java.io.File(it, "src/test/resources/planos/treino-usuario.txt") }.first { it.exists() }.readText()
+        a.setRoot(PastePlanScreen(userPlan)); shot("65_colar_texto")
+        click(a.window.decorView, "Agachamento Búlgaro na máquina"); shot("65b_conferir_palpite")
         a.setRoot(ExercisePickerScreen("Adicionar a Treino A") {}); shot("66_escolher_exercicio")
+        click(a.window.decorView, "COSTAS"); shot("66b_grupo_costas")
+        a.push(ExerciseInfoScreen(fit.kb.exercises.first { it.id.value == "lat_pulldown" || it.pattern.value == "vertical_pull" }) {}); shot("66c_para_que_serve")
         fit.activeWorkout()?.let { fit.discardWorkout(it.id) }
         fit.savePlan(draft)
         a.setRoot(PlansScreen()); shot("67_meus_treinos")
@@ -230,6 +225,18 @@ class ScreenshotTest {
         a.setRoot(IntervalTimerScreen()); shot("75_cronometro")
         click(a.window.decorView, "Começar"); shot("75b_cronometro_rodando", settleMs = 12_500)
         click(a.window.decorView, "Parar")
+        // 0.4.0: o treino colado em uso — nomes da ficha e o cardio do dia na Hoje.
+        fit.activeWorkout()?.let { fit.discardWorkout(it.id) }
+        fit.savePlan(fit.parsePlanText(userPlan, "Treino da academia").draft.also { it.source = com.fitkingia.appcore.PlanSource.IMPORTED })
+        now = LocalDateTime.of(2026, 10, 12, 9, 0) // segunda
+        fit.dismissLastWeekMissed()
+        a.setRoot(HomeScreen()); shot("76_hoje_treino_colado")
+        // Rola até o fim do cartão do treino: cardio do dia e "Registrar cardio".
+        val notes = views(a.window.decorView).filterIsInstance<android.widget.TextView>().first { it.text.toString() == "TAMBÉM NESTE DIA" }
+        val notesRect = android.graphics.Rect().also { notes.getDrawingRect(it) }
+        val sv = views(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
+        sv.offsetDescendantRectToMyCoords(notes, notesRect)
+        sv.scrollTo(0, notesRect.top - 900); shot("76b_hoje_cardio_do_dia")
         controller.pause().stop().destroy()
         Graph.override = null; Graph.fit = null
     }

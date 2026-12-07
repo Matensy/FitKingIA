@@ -142,7 +142,9 @@ CREATE TABLE program_sessions (
     name              TEXT NOT NULL,
     day_of_week       INTEGER CHECK (day_of_week BETWEEN 1 AND 7),
     budget_minutes    INTEGER,
-    estimated_minutes INTEGER
+    estimated_minutes INTEGER,
+    -- observações do dia como vieram no plano (cardio, recados), uma por linha (v4)
+    notes             TEXT
 );
 
 CREATE TABLE program_exercises (
@@ -163,7 +165,9 @@ CREATE TABLE program_exercises (
     tempo        TEXT NOT NULL,
     note         TEXT,
     -- Versão 3: letra da supersérie/circuito (mesma letra = em sequência); NULL = sozinho.
-    superset     TEXT
+    superset     TEXT,
+    -- Versão 4: nome do exercício como está no plano ("Leg Press 45º"), quando difere do banco; NULL = nome do banco.
+    label        TEXT
 );
 
 -- Replanejamento de uma semana específica (ex.: "faltei um treino" → opção A, B ou D).
