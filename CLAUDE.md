@@ -18,3 +18,6 @@
 - Testes de UI desligam animações (`Motion.enabled = false` no `setUp`); só `MotionTest` e `ScreenshotTest` ligam.
 - Prioridade por região: parâmetros em `rules.json` (`priority.region`); confira com `PriorityScenarioTest` e a CLI (`--perfil examples/perfil-gluteos.json programa`) que a checagem "objetivo × treino" bate com o treino impresso.
 - Antes de entregar mudança de tela: `./gradlew :app:test` (Robolectric) e, se mexeu em layout, `./gradlew :app:test -Pscreenshots` e olhe os PNGs.
+- Plano próprio em uso (`ownPlanActive`): o app não regera nem troca exercícios sozinho; troca manual mantém a prescrição do plano. Análise do plano só avisa (`Plans.review`).
+- Formato dos códigos `FK1P:`/`FK1R:` (`ShareCodes`): mudança incompatível pede prefixo novo e leitura dos antigos; teste de ida e volta em `appcore`.
+- Campo de texto (`input`) não redesenha a tela a cada tecla: valide na hora do botão, não com `enabled` calculado no `build`.

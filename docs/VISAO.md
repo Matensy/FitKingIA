@@ -1,8 +1,30 @@
 # Visão e status das funcionalidades
 
-O FitKingIA é um **sistema de apoio à decisão** para treino, composição corporal, nutrição, hidratação e recuperação: um app Android guiado só por alternativas, sete motores determinísticos e um banco de conhecimento com evidências.
+O FitKingIA é um **sistema de apoio à decisão** para treino, composição corporal, nutrição, hidratação e recuperação: um app Android guiado por alternativas, sete motores determinísticos e um banco de conhecimento com evidências.
+
+Desde a 0.3.0 o centro é **o treino da pessoa**: montado por ela, colado do personal ou de um modelo. O motor de regras gera um programa só quando pedido e, com um plano próprio em uso, analisa e avisa sem trocar exercícios. O que entrou veio de uma [pesquisa sobre os apps de treino mais usados](PESQUISA_APPS.md).
 
 Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, falta interface ou expansão) · ⬜ planejado
+
+## Plano próprio, personal e caderno de treino (0.3.0)
+
+| Área | Status | Onde |
+|---|---|---|
+| **Começo por caminhos**: treino próprio, treino do personal, app monta, personal; questionário rápido (12 passos) para os caminhos sem motor | ✅ | `StartScreen`, `Questionnaire.quickSteps` |
+| **Meus treinos**: vários planos, um em uso; montar do zero, editar dias e exercícios (séries, repetições ou tempo, RIR, descanso, bi-set, observação); análise de volume e tempo sem mudar o plano | ✅ | `appcore/Plans.kt`, `PlanScreens.kt` |
+| **Ficha colada em texto** ("Supino 4x10", "A + B 3x12", "Prancha 3x40s"), com escolha do que não foi reconhecido | ✅ | `appcore/PlanText.kt`, `PastePlanScreen` |
+| **Modelos prontos** (7, genéricos, editáveis) | ✅ · ⬜ mover para seeds do `knowledge` com `basis` e fonte | `appcore/PlanTemplates.kt` |
+| **Exercícios personalizados** (vão junto no código do plano) | ✅ | `appcore/CustomExercises.kt`, `CustomExerciseScreen` |
+| **Códigos de compartilhamento** sem servidor: plano (`FK1P:`) e relatório do aluno (`FK1R:`), recebidos pelo "Compartilhar" ou colando | ✅ · ⬜ QR | `appcore/ShareCodes.kt` |
+| **Modo personal**: alunos, planos por aluno, envio, relatórios com adesão e evolução das cargas | ✅ | `CoachScreens.kt` |
+| **Só hoje**: outro lugar (outro equipamento) e dor (articulação + intensidade) trocam exercícios mantendo séries e repetições | ✅ | `appcore/TodayAdjust.kt`, `HomeScreen` |
+| **Bi-set/supersérie**: alterna os exercícios do bloco, descanso no fim da volta | ✅ | `WorkoutFlow`, `WorkoutScreen` |
+| **Anotação fixa por exercício** (ajuste do aparelho) e "última vez" | ✅ | `exercise_notes`, `WorkoutScreen` |
+| **Calendário** (17 semanas) e **relatório do mês** com diferença para o mês anterior | ✅ | `appcore/Analytics.kt`, `MonthReportScreen` |
+| **CSV**: importar (Strong, Hevy, planilha) e exportar no formato do Strong | ✅ | `appcore/WorkoutCsv.kt`, `DataScreen` |
+| **Cópia de segurança** completa e restauração | ✅ | `UserRepository.exportJson/restoreJson` |
+| **Cronômetro de intervalos** (EMOM, Tabata, AMRAP, intervalos) | ✅ | `IntervalTimer`, `IntervalTimerScreen` |
+| Tipos de série (drop, falha), progressão configurável por exercício, inventário de anilhas por academia, voz, platô | ⬜ | ver [PESQUISA_APPS.md](PESQUISA_APPS.md) |
 
 ## Motores
 
@@ -44,7 +66,7 @@ Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, fal
 | **Gamificação** discreta (XP, nível, streak) | ✅ | `core/gamification` |
 | **Ferramentas**: anilhas, 1RM, volume, aquecimento | ✅ | `core/tools`, `OneRepMax` |
 | **Timer de descanso** (vibração + som) | ✅ | `WorkoutScreen` |
-| **Semana** com status por dia (feito, perdido, replanejado); semanas anteriores (só consulta) e a próxima; qualquer dia abre o treino; fazer hoje o treino de outro dia; trocar dias de hoje em diante ou na próxima semana (só nessa semana ou todas), com desfazer | ✅ · ⬜ calendário mensal | `WeekScreen`, `DayScreen`, `appcore/WeekReorder.kt` |
+| **Semana** com status por dia (feito, perdido, replanejado); semanas anteriores (só consulta) e a próxima; qualquer dia abre o treino; fazer hoje o treino de outro dia; trocar dias de hoje em diante ou na próxima semana (só nessa semana ou todas), com desfazer | ✅ · calendário em Progresso | `WeekScreen`, `DayScreen`, `appcore/WeekReorder.kt` |
 | **Animações** de navegação, toque, cronômetro em anel e comemoração (respeitam "remover animações") | ✅ | `app/ui/Motion.kt` |
 | **Mapa muscular** | 🟡 barras de volume por músculo · ⬜ desenho | `ProgressScreen` |
 
@@ -65,8 +87,8 @@ Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, fal
 
 | Item | Status |
 |---|---|
-| Testes de unidade, integração, banco, motor de regras, geração (216 cenários), prioridade por região (~300 cenários), questionário (90 combinações), UI (Robolectric), regressão e diálogo | ✅ ~900 testes |
+| Testes de unidade, integração, banco, motor de regras, geração (216 cenários), prioridade por região (~300 cenários), questionário (90 combinações), UI (Robolectric), regressão e diálogo | ✅ ~920 testes |
 | Banco distribuído não vazio (`fitness.db`) separado do `user.db` | ✅ |
-| Privacidade: local, consentimento, exportar (JSON) e apagar dados, sem permissão de internet | ✅ · ⬜ criptografia (SQLCipher) |
-| App Android (Kotlin, telas em código, SQLite do sistema) — APK em `dist/` | ✅ v0.2.0 — ver [ADR 0004](adr/0004-apk-sem-agp.md) |
+| Privacidade: local, consentimento, exportar (JSON e CSV), cópia de segurança e restauração, apagar dados, sem permissão de internet | ✅ · ⬜ criptografia (SQLCipher) |
+| App Android (Kotlin, telas em código, SQLite do sistema) — APK em `dist/` | ✅ v0.3.0 — ver [ADR 0004](adr/0004-apk-sem-agp.md) |
 | Checagem de API do Android 8 no build | ✅ `:app:checkAndroidApi` |

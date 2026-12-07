@@ -33,8 +33,8 @@ kotlin {
     }
 }
 
-val appVersionName = "0.2.0"
-val appVersionCode = 2
+val appVersionName = "0.3.0"
+val appVersionCode = 3
 val minSdk = 26
 val targetSdk = 34
 

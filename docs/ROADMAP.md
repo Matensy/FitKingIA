@@ -17,10 +17,22 @@ Motor determinístico (`core`), banco de conhecimento com evidências (`knowledg
 - Lembretes locais (água, treino, sequência); termos em português; animações.
 - Revisão adversarial independente do motor (centenas de perfis) com os achados corrigidos.
 
+## ✅ Fase 2.2 — O treino é seu (concluída, v0.3.0)
+Guiada por uma [pesquisa sobre os apps de treino mais usados](PESQUISA_APPS.md).
+- Começo por caminhos (treino próprio, do personal, app monta, personal) com questionário rápido.
+- Meus treinos: montar, editar, colar a ficha em texto, 7 modelos prontos, exercícios personalizados; o motor fica opcional e não troca o plano da pessoa.
+- Modo personal ↔ aluno por mensagem, sem servidor (códigos `FK1P:`/`FK1R:`).
+- Só hoje: outro lugar e dor; bi-set no treino; anotação fixa por exercício.
+- Calendário, relatório do mês, CSV (importar/exportar), cópia de segurança e restauração, cronômetro de intervalos.
+
 ## Fase 3 — Próximos passos do app
+- Modelos prontos como seeds do `knowledge` (com `basis` e fonte), em vez de estruturas no `appcore`.
+- Tipos de série (drop, falha), progressão configurável por exercício (parâmetros no `rules.json`), inventário de anilhas e halteres por academia.
+- Voz (descanso, próxima carga) com o TTS do aparelho; detecção de platô.
+- QR para o código do plano (gerar no app; ler depende da câmera do aparelho).
 - Criptografia do `user.db` (SQLCipher) e das fotos.
 - Modelos com ênfase em superiores (costas, braços) para quem prioriza uma região de cima com poucos dias.
-- Calendário mensal e linha do tempo de PRs; mapa muscular desenhado.
+- Linha do tempo de PRs; mapa muscular desenhado.
 - Exercícios de mobilidade guiados no banco (hoje a mobilidade é só registro).
 - Correlações pessoais: sono × desempenho, prontidão × volume (sem diagnóstico).
 - Chave de release e publicação.

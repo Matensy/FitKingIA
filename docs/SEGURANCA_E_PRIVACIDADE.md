@@ -27,8 +27,9 @@ Também: menores de 18 anos são encaminhados (recomendações próprias da OMS)
 | Consentimento | Tabela `consents` granular e auditável (armazenamento, coach, fotos, analytics, backup). |
 | Minimização | O coach lê o perfil localmente e não registra conversas sem consentimento (`ai_messages`). |
 | Apagar dados | `ON DELETE CASCADE` em todas as tabelas: remover o usuário remove tudo (testado). |
-| Exportar | Mais → Perfil e dados → "Exportar meus dados": todas as tabelas do `user.db` em JSON, salvo onde o usuário escolher (sem permissões). |
+| Exportar | Mais → Perfil e dados → "Exportar meus dados": todas as tabelas do `user.db` em JSON, salvo onde o usuário escolher (sem permissões). Mais → Importar, exportar e cópia de segurança: histórico em CSV e cópia completa (com restauração), também via seletor de arquivos do sistema. |
+| Compartilhar com o personal | Só quando a pessoa toca "Enviar": o plano (`FK1P:`) leva exercícios e prescrição; o relatório do aluno (`FK1R:`) leva o nome informado, o nome do plano, o período, os treinos feitos (cargas, repetições, RIR e como foi o treino) e o recado — nada de peso, medidas, triagem, dores ou fotos. O texto vai pelo app de mensagem que a pessoa escolher; o FitKingIA continua sem internet. No modo personal, os dados dos alunos ficam só no aparelho do personal e são apagados com "Apagar meus dados". |
 | Fotos | Copiadas para o armazenamento privado do app; não vão para a galeria nem saem do aparelho; apagadas junto com os dados. |
-| Backup | `allowBackup=false`: o Android não copia o `user.db` para a nuvem. |
+| Backup | `allowBackup=false`: o Android não copia o `user.db` para a nuvem. A cópia de segurança é manual: um arquivo salvo onde a pessoa escolher (ele contém todos os dados pessoais, sem as fotos). |
 | Criptografia | Planejado: SQLCipher para o `user.db` e as fotos. |
 | Logs | Sem dados pessoais em logs; `recommendation_log` guarda só regra, versão e conteúdo da recomendação. |
