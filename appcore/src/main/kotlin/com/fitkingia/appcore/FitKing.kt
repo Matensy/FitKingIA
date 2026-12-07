@@ -533,7 +533,11 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
         val changes = mutableListOf<SessionChange>()
         val notes = mutableListOf<Explanation>()
         if (todayPlan.status == DayStatus.TODAY && todayPlan.session != null) {
-            val adapted = adapt(todayPlan.session, readinessResult, quick)
+            // Só hoje: outro lugar (equipamento) e dor. Depois a prontidão e o tempo, como sempre.
+            val place = todayPlace()
+            val adjusted = TodayAdjust.apply(todayPlan.session, kb, profile(), place?.equipment, place?.name, todayPain())
+            changes += adjusted.changes
+            val adapted = adapt(adjusted.session, readinessResult, quick)
             session = adapted.first
             title = adapted.second
             changes += adapted.third.first
@@ -605,6 +609,19 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     }
 
     private fun quickKey(d: LocalDate) = "quick:$d"
+
+    /** "Hoje vou treinar em outro lugar": o treino do dia usa o equipamento desse ambiente (só hoje). */
+    fun setTodayPlace(env: EnvironmentId?) = repo.setPref("place:${today()}", env?.value)
+
+    fun todayPlace(): com.fitkingia.core.knowledge.TrainingEnvironment? =
+        repo.pref("place:${today()}")?.let { id -> kb.environments.firstOrNull { it.id.value == id } }
+
+    /** Dor só hoje: troca o que pesa nessa articulação no treino do dia, sem mexer no plano nem no perfil. */
+    fun setTodayPain(joint: Joint?, severity: Int = 4) = repo.setPref("pain:${today()}", joint?.let { "${it.name}:$severity" })
+
+    fun todayPain(): JointLimitation? = repo.pref("pain:${today()}")?.split(":")?.let { p ->
+        runCatching { JointLimitation(Joint.valueOf(p[0]), p.getOrNull(1)?.toIntOrNull() ?: 4) }.getOrNull()
+    }
 
     /** "Tenho só X minutos hoje" (null volta ao tempo normal). */
     fun setQuickMinutes(minutes: Int?) = repo.setPref(quickKey(today()), minutes?.toString())
@@ -692,10 +709,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
         fun swapIn(s: PlannedSession): PlannedSession {
             if (s.exercises.none { it.exercise.id == from }) return s
             val items = s.exercises.map { pe ->
-                if (pe.exercise.id != from) pe else {
-                    val p = generator.prescription(stored.program.focus, pe.role, stored.program.tier, newEx)
-                    PlannedExercise(newEx, pe.role, pe.sets, p, note = "Substitui ${pe.exercise.name}")
-                }
+                if (pe.exercise.id != from) pe else replaced(pe, newEx, own = stored.meta.source != PlanSource.ENGINE, stored.program.focus, stored.program.tier)
             }
             return s.copy(exercises = items, estimatedMinutes = sessionClock.estimateMinutes(items))
         }
@@ -720,12 +734,25 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
         val stored = program()
         val newEx = kb.exercise(to)
         val items = plan.exercises.map { pe ->
-            if (pe.exercise.id != from) pe else {
-                val p = generator.prescription(stored?.program?.focus ?: TrainingFocus.HYPERTROPHY, pe.role, stored?.program?.tier ?: TrainingTier.NOVICE, newEx)
-                PlannedExercise(newEx, pe.role, pe.sets, p, note = "Substitui ${pe.exercise.name}")
-            }
+            if (pe.exercise.id != from) pe
+            else replaced(pe, newEx, own = stored?.meta?.source?.let { it != PlanSource.ENGINE } == true,
+                stored?.program?.focus ?: TrainingFocus.HYPERTROPHY, stored?.program?.tier ?: TrainingTier.NOVICE)
         }
         repo.updateWorkoutPlan(workoutId, plan.copy(exercises = items, estimatedMinutes = sessionClock.estimateMinutes(items)))
+    }
+
+    /**
+     * Exercício trocado. No plano da pessoa (ou do personal) ficam as séries, repetições e descanso que ela
+     * escolheu; no do motor, a prescrição segue a regra do papel. A supersérie continua no mesmo bloco.
+     */
+    private fun replaced(pe: PlannedExercise, newEx: Exercise, own: Boolean, focus: TrainingFocus, tier: TrainingTier): PlannedExercise {
+        val note = "Substitui ${pe.exercise.name}"
+        if (own) {
+            val hold = if (newEx.timed) pe.prescription.holdSeconds ?: kb.ruleSet.prescription.params.timedHoldSeconds else null
+            return pe.copy(exercise = newEx, prescription = pe.prescription.copy(holdSeconds = hold), note = note)
+        }
+        val p = generator.prescription(focus, pe.role, tier, newEx)
+        return PlannedExercise(newEx, pe.role, pe.sets, p, note = note, superset = pe.superset)
     }
 
     /** Carga inicial sugerida quando não há histórico (o usuário ajusta pelo RIR). */
@@ -992,6 +1019,80 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     }
 
     fun exportJson(): String = repo.exportJson(now())
+
+    /**
+     * Restaura uma cópia de segurança (o JSON de [exportJson]). Tudo o que há no aparelho é trocado pelo
+     * conteúdo da cópia. Liga [reloadNeeded] (a cópia pode trazer exercícios personalizados).
+     */
+    fun restoreBackup(text: String): Int {
+        val n = repo.restoreJson(text)
+        reloadNeeded = true
+        return n
+    }
+
+    // =====================================================================================
+    // Histórico em CSV (outros apps, planilhas)
+    // =====================================================================================
+
+    fun exportCsv(): String = WorkoutCsv.export(repo.finishedWorkoutsWithSets(), kb)
+
+    fun parseCsv(text: String): WorkoutCsv.Parsed = WorkoutCsv.parse(text, kb)
+
+    data class ImportResult(val workouts: Int, val sets: Int, val duplicates: Int, val skippedSets: Int)
+
+    /**
+     * Grava os treinos lidos do CSV. [mapping] completa (ou corrige) os nomes que o app não reconheceu;
+     * séries de nomes sem exercício ficam de fora. Treino com o mesmo horário de início de um já salvo é
+     * considerado repetido (importar o mesmo arquivo duas vezes não duplica nada).
+     */
+    fun importCsv(parsed: WorkoutCsv.Parsed, mapping: Map<String, ExerciseId> = emptyMap()): ImportResult {
+        require(hasProfile()) { "Preencha seu perfil antes de importar treinos." }
+        var workouts = 0; var sets = 0; var duplicates = 0; var skipped = 0
+        for (w in parsed.workouts) {
+            if (repo.workoutStartedAt(w.startedAt)) { duplicates++; continue }
+            val rows = w.rows.mapNotNull { r ->
+                val id = mapping[r.exercise] ?: parsed.names[r.exercise]
+                val ex = id?.let { kb.exerciseOrNull(it) }
+                if (ex == null) { skipped++; null } else Triple(ex, r, r.warmup)
+            }
+            if (rows.none { !it.third }) continue
+            val byExercise = rows.filter { !it.third }.groupBy { it.first.id }
+            val exercises = byExercise.values.map { it.first().first }
+            val roles = Plans.roles(exercises.map { PlanItem(it.id) }, kb)
+            val planned = exercises.mapIndexed { i, ex ->
+                val rs = byExercise.getValue(ex.id).map { it.second }
+                val reps = rs.minOf { it.reps }.coerceAtLeast(1)..rs.maxOf { it.reps }.coerceAtLeast(1)
+                PlannedExercise(ex, roles[i], rs.size, com.fitkingia.core.knowledge.RepPrescription(if (ex.timed) 8..12 else reps, 2, 60..120, "controlada", if (ex.timed) reps else null))
+            }
+            val plan = PlannedSession("import", w.name.take(60), planned, estimatedMinutes = sessionClock.estimateMinutes(planned))
+            val minutes = (w.minutes ?: (rows.size * 3)).coerceIn(5, 300)
+            repo.importWorkout(w.startedAt, w.startedAt.plusMinutes(minutes.toLong()), plan,
+                rows.map { (ex, r, warm) -> Triple(ex.id, SetLog(r.loadKg, r.reps, r.rir), warm) })
+            workouts++
+            sets += rows.count { !it.third }
+        }
+        if (workouts > 0) repo.logEvent("csv_import", "{\"workouts\":$workouts}", now())
+        return ImportResult(workouts, sets, duplicates, skipped)
+    }
+
+    // =====================================================================================
+    // Análises: calendário, relatório do mês, todos os exercícios
+    // =====================================================================================
+
+    /** Últimas [weeks] semanas (de segunda) até hoje. */
+    fun calendar(weeks: Int = 17): List<CalendarDay> {
+        val from = weekStart().minusWeeks((weeks - 1).toLong())
+        return Analytics.calendar(repo.finishedWorkoutsWithSets(from, today()), from, today())
+    }
+
+    fun periodReport(from: LocalDate, to: LocalDate): PeriodReport =
+        Analytics.period(repo.finishedWorkoutsWithSets(from, to), from, to, repo.prs(), kb)
+
+    fun monthReport(month: java.time.YearMonth): PeriodReport = periodReport(month.atDay(1), month.atEndOfMonth())
+
+    fun loggedExercises(): List<LoggedExercise> = Analytics.loggedExercises(repo.finishedWorkoutsWithSets(), kb)
+
+    fun trendOf(id: ExerciseId): PerformanceTrend = Trends.of(id, repo.exerciseLogs(id), window = 12)
 
     companion object {
         const val MAX_MEAL_XP_PER_DAY = 5

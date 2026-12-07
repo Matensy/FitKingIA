@@ -13,6 +13,7 @@ import com.fitkingia.core.progression.SetLog
 import com.fitkingia.knowledge.sql.SqlDatabase
 import com.fitkingia.knowledge.sql.SqlRow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -514,6 +515,71 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
     fun sets(workoutId: Long): List<LoggedSet> =
         db.query("SELECT * FROM workout_sets WHERE workout_id=? ORDER BY id", listOf(workoutId), ::setFrom)
 
+    /** Treinos concluídos com as séries (análises, exportação CSV). Uma consulta para as séries de todos. */
+    fun finishedWorkoutsWithSets(from: LocalDate? = null, toInclusive: LocalDate? = null): List<WorkoutWithSets> {
+        val rows = workoutsBetween(from ?: LocalDate.of(1970, 1, 1), toInclusive ?: LocalDate.of(9999, 12, 31))
+        if (rows.isEmpty()) return emptyList()
+        val sets = db.query(
+            "SELECT s.* FROM workout_sets s JOIN workouts w ON w.id = s.workout_id WHERE w.user_id=$USER AND w.finished_at IS NOT NULL ORDER BY s.id",
+        ) { setFrom(it) }.groupBy { it.workoutId }
+        return rows.map { WorkoutWithSets(it, sets[it.id].orEmpty()) }
+    }
+
+    fun workoutStartedAt(at: LocalDateTime): Boolean =
+        db.single("SELECT COUNT(*) AS n FROM workouts WHERE user_id=$USER AND started_at=?", listOf(at.toString())) { it.int("n") }!! > 0
+
+    /** Treino já concluído vindo de outro app (importação): entra com as séries e o horário original. */
+    fun importWorkout(startedAt: LocalDateTime, finishedAt: LocalDateTime, plan: PlannedSession, sets: List<Triple<ExerciseId, SetLog, Boolean>>): Long =
+        db.transaction {
+            val id = db.insert("INSERT INTO workouts(user_id, program_session_id, readiness_check_id, started_at, finished_at, plan_json) VALUES ($USER,NULL,NULL,?,?,?)",
+                listOf(startedAt.toString(), finishedAt.toString(), Codec.session(plan).toString()))
+            val order = HashMap<ExerciseId, Int>()
+            for ((ex, s, warmup) in sets) {
+                val n = order.merge(ex, 1, Int::plus)!!
+                db.insert("INSERT INTO workout_sets(workout_id, exercise_id, set_index, load_kg, reps, rir, is_warmup, completed_at) VALUES (?,?,?,?,?,?,?,?)",
+                    listOf(id, ex.value, n, s.loadKg, s.reps, s.rir, warmup, finishedAt.toString()))
+            }
+            id
+        }
+
+    /**
+     * Restaura uma cópia feita por [exportJson]: apaga o que há no aparelho e grava as tabelas da cópia, na
+     * ordem de criação (as chaves estrangeiras ficam satisfeitas). Colunas que não existem mais são ignoradas
+     * e as novas ficam com o padrão — cópia de uma versão antiga do app também volta. Devolve linhas gravadas.
+     */
+    fun restoreJson(text: String): Int {
+        val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
+        require(root != null && (root["app"] as? JsonPrimitive)?.content == "FitKingIA") { "Este arquivo não é uma cópia de segurança do FitKingIA." }
+        val tables = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid") { it.str("name") }
+        var rows = 0
+        db.transaction {
+            for (t in tables.reversed()) db.execute("DELETE FROM $t")
+            for (t in tables) {
+                val data = root[t] as? kotlinx.serialization.json.JsonArray ?: continue
+                // Tipo declarado de cada coluna: a cópia guarda tudo como texto, e o CHECK (x IN (0,1)) quer número.
+                val cols = db.query("PRAGMA table_info($t)") { it.str("name") to it.str("type").uppercase() }.toMap()
+                for (el in data) {
+                    val obj = el as? JsonObject ?: continue
+                    val present = obj.keys.filter { it in cols }
+                    if (present.isEmpty()) continue
+                    val values = present.map { k ->
+                        val raw = (obj[k] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+                        val type = cols.getValue(k)
+                        when {
+                            raw == null -> null
+                            "INT" in type || "BOOL" in type -> raw.toLongOrNull() ?: raw
+                            "REAL" in type || "DOUB" in type || "FLOA" in type || "NUM" in type -> raw.toDoubleOrNull() ?: raw
+                            else -> raw
+                        }
+                    }
+                    db.execute("INSERT INTO $t(${present.joinToString(",")}) VALUES (${present.joinToString(",") { "?" }})", values)
+                    rows++
+                }
+            }
+        }
+        return rows
+    }
+
     private fun setFrom(r: SqlRow) = LoggedSet(r.long("id"), r.long("workout_id"), ExerciseId(r.str("exercise_id")), r.int("set_index"),
         r.double("load_kg"), r.int("reps"), r.intOrNull("rir"), r.bool("is_warmup"))
 
@@ -705,6 +771,7 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
             put("app", JsonPrimitive("FitKingIA"))
             put("exported_at", JsonPrimitive(exportedAt.toString()))
             put("kb_content_version", JsonPrimitive(kb.meta["content_version"] ?: "?"))
+            put("user_db_version", JsonPrimitive(UserDb.VERSION))
             for (t in tables) {
                 val cols = db.query("PRAGMA table_info($t)") { it.str("name") }
                 put(t, kotlinx.serialization.json.JsonArray(db.query("SELECT * FROM $t") { r ->
