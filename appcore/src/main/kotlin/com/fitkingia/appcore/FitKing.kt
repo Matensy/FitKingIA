@@ -389,6 +389,15 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
         return savePlan(item.draft.deepCopy().also { it.source = PlanSource.IMPORTED; it.programId = null }, activate)
     }
 
+    /** Só os exercícios personalizados que vieram com o plano (para editar antes de salvar). true = precisa recarregar. */
+    fun receivePlanExercisesOnly(item: SharedItem.Plan): Boolean {
+        val known = kb.exercises.map { it.id.value }.toSet()
+        val fresh = item.customExercises.filter { it.id !in known }
+        fresh.forEach { repo.saveCustomExercise(it, now()) }
+        if (fresh.isNotEmpty()) reloadNeeded = true
+        return fresh.isNotEmpty()
+    }
+
     /** Relatório do aluno para o personal: treinos feitos no período, sem aquecimento. */
     fun studentReport(from: LocalDate, to: LocalDate, studentName: String, note: String? = null): StudentReport {
         val workouts = repo.workoutsBetween(from, to).map { w ->
@@ -412,6 +421,14 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     fun studentReportMessage(r: StudentReport): String = ShareCodes.reportMessage(r, ShareCodes.reportJson(r))
 
     // ----------------------------------------------------------------- modo personal
+
+    /** Nome do personal (vai como autor nos planos enviados). */
+    fun coachName(): String? = repo.pref("coach_name")
+    fun setCoachName(name: String?) = repo.setPref("coach_name", name?.trim()?.ifEmpty { null })
+
+    /** Nome do aluno nos relatórios que ele manda. */
+    fun studentName(): String? = repo.pref("student_name")
+    fun setStudentName(name: String?) = repo.setPref("student_name", name?.trim()?.ifEmpty { null })
 
     fun students(): List<CoachStudent> = repo.coachStudents()
     fun student(id: Long): CoachStudent? = repo.coachStudent(id)

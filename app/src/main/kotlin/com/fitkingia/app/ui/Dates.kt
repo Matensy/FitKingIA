@@ -19,4 +19,7 @@ object Dates {
     }
 
     fun mmss(seconds: Int): String = "%d:%02d".format(seconds / 60, seconds % 60)
+
+    /** "Janeiro" … "Dezembro". */
+    fun monthName(m: Int): String = months[m - 1].replaceFirstChar { it.uppercase() }
 }

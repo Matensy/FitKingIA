@@ -117,6 +117,15 @@ object Questionnaire {
 
     fun steps(a: Answers): List<Step> = Step.values().filter { visible(it, a) }
 
+    /**
+     * Começo rápido (quem traz o próprio treino, recebe do personal ou é personal): só o essencial para a
+     * triagem de segurança, metas de água/energia e os dias dos lembretes. O resto fica com o padrão.
+     */
+    val QUICK = setOf(Step.WELCOME, Step.SEX, Step.AGE, Step.HEIGHT, Step.WEIGHT, Step.GOAL, Step.EXPERIENCE, Step.ENVIRONMENT,
+        Step.DAYS, Step.ACTIVITY, Step.SAFETY, Step.PAIN, Step.SUMMARY)
+
+    fun quickSteps(a: Answers): List<Step> = steps(a).filter { it in QUICK }
+
     fun visible(step: Step, a: Answers): Boolean = when (step) {
         Step.PAIN -> a.safety["current_pain"] == true
         else -> true

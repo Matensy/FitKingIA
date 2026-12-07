@@ -196,6 +196,40 @@ class ScreenshotTest {
         channel.javaClass.getMethod("setImportance", Int::class.javaPrimitiveType).invoke(channel, 0)
         android.app.NotificationManager::class.java.getMethod("createNotificationChannel", channel.javaClass).invoke(nm, channel)
         a.setRoot(NotificationsScreen()); shot("33c_lembretes_categoria_desligada")
+
+        // Versão 0.3: começo pelos caminhos, plano próprio, personal e ferramentas.
+        a.setRoot(NewPlanScreen()); shot("60_novo_plano")
+        a.push(TemplatesScreen()); shot("61_modelos")
+        val ul = com.fitkingia.appcore.PlanTemplates.byId("upper_lower")!!
+        a.push(TemplatePreviewScreen(ul, PlanTarget.Mine)); shot("62_modelo")
+        val draft = com.fitkingia.appcore.PlanTemplates.draft(ul, fit.kb)
+        a.push(PlanEditorScreen(draft)); shot("63_editor")
+        a.push(PlanItemScreen(draft, 0, 4) {}); shot("64_exercicio_do_plano")
+        a.setRoot(PastePlanScreen("TREINO A\nSupino reto 4x10\nCrucifixo 3x12-15 descanso 60s\nRosca marciana 3x12\nTREINO B\nAgachamento livre 4x8-10\nCadeira extensora 3x12")); shot("65_colar_texto")
+        a.setRoot(ExercisePickerScreen("Adicionar a Treino A") {}); shot("66_escolher_exercicio")
+        fit.activeWorkout()?.let { fit.discardWorkout(it.id) }
+        fit.savePlan(draft)
+        a.setRoot(PlansScreen()); shot("67_meus_treinos")
+        now = LocalDateTime.of(2026, 10, 5, 9, 0) // segunda: Superior A
+        fit.setTodayPlace(com.fitkingia.core.model.EnvironmentId("bodyweight"))
+        a.setRoot(HomeScreen()); shot("68_hoje_outro_lugar")
+        fit.setTodayPlace(null)
+        a.setRoot(HomeScreen())
+        a.push(WorkoutScreen(fit.startWorkout(fit.todayView()!!.session!!, fit.todayView()!!.sessionId, null)))
+        repeat(4) { click(a.window.decorView, "Próximo →") }
+        shot("69_treino_biset")
+        fit.activeWorkout()?.let { fit.discardWorkout(it.id) }
+        val sid = fit.addStudent("Bia Souza", "Glúteos e postura")
+        fit.saveStudentPlan(sid, com.fitkingia.appcore.PlanTemplates.draft(com.fitkingia.appcore.PlanTemplates.byId("glutes_focus")!!, fit.kb))
+        fit.setCoachName("Prof. Ana")
+        a.setRoot(CoachScreen()); shot("70_personal")
+        a.push(StudentScreen(sid)); shot("71_aluno")
+        a.setRoot(SendReportScreen()); shot("72_relatorio_para_personal")
+        a.setRoot(MonthReportScreen(java.time.YearMonth.of(2026, 10))); shot("73_relatorio_do_mes")
+        a.setRoot(DataScreen()); shot("74_importar_exportar")
+        a.setRoot(IntervalTimerScreen()); shot("75_cronometro")
+        click(a.window.decorView, "Começar"); shot("75b_cronometro_rodando", settleMs = 12_500)
+        click(a.window.decorView, "Parar")
         controller.pause().stop().destroy()
         Graph.override = null; Graph.fit = null
     }

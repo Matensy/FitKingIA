@@ -295,14 +295,7 @@ class SwapScreen(
             root.chips(labels, { it == allSessions }) { allSessions = it; refresh() }
         }
         for (o in result.options) {
-            root.card(onClick = {
-                if (workoutId != null) {
-                    fit.swapInWorkout(workoutId, pe.exercise.id, o.exercise.id)
-                    if (allSessions) fit.swap(pe.exercise.id, o.exercise.id, null)
-                } else fit.swap(pe.exercise.id, o.exercise.id, if (allSessions || session == null) null else session.key)
-                main.toast("${pe.exercise.name} → ${o.exercise.name}")
-                main.popTo { it is SessionScreen || it is WeekScreen || it is HomeScreen || it is WorkoutScreen }
-            }) {
+            root.card(onClick = { apply(o.exercise.id) }) {
                 row(bottom = 2) {
                     val t = text(o.exercise.name, 16f, bold = true, bottom = 0)
                     t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -311,6 +304,19 @@ class SwapScreen(
                 o.reasons.take(4).forEach { muted("• $it", 12f) }
             }
         }
+        // Aparelho ocupado / prefere um específico: qualquer exercício da lista (ou um personalizado).
+        root.button("🔎  Escolher outro da lista", Btn.GHOST) { push(ExercisePickerScreen("Trocar ${pe.exercise.name}") { id -> apply(id) }) }
+    }
+
+    private fun apply(to: com.fitkingia.core.model.ExerciseId) {
+        if (to == pe.exercise.id) return
+        val name = fit.kb.exerciseOrNull(to)?.name ?: to.value
+        if (workoutId != null) {
+            fit.swapInWorkout(workoutId, pe.exercise.id, to)
+            if (allSessions) fit.swap(pe.exercise.id, to, null)
+        } else fit.swap(pe.exercise.id, to, if (allSessions || session == null) null else session.key)
+        main.toast("${pe.exercise.name} → $name")
+        main.popTo { it is SessionScreen || it is WeekScreen || it is HomeScreen || it is WorkoutScreen }
     }
 }
 
@@ -330,13 +336,28 @@ class PainScreen(private val session: PlannedSession?, private val pe: PlannedEx
         root.chips(com.fitkingia.appcore.Questionnaire.PAIN_LEVELS, { it == severity }) { severity = it; refresh() }
         val j = joint ?: return
         root.button("Ver exercícios com menor demanda no ${j.label}") { push(SwapScreen(session, pe, j, severity)) }
-        root.button("Registrar dor e refazer o programa", Btn.SECONDARY) {
-            main.background({ fit.reportPain(j, severity) }) { r ->
-                r.onSuccess { main.toast("Dor registrada; programa refeito com a restrição") }
-                main.switchTab(Tab.WEEK)
-            }
+        root.button("Só hoje: trocar o que pesa no ${j.label}", Btn.SECONDARY) {
+            fit.setTodayPain(j, severity)
+            main.toast("Treino de hoje ajustado para poupar o ${j.label}")
+            main.setRoot(HomeScreen())
         }
-        root.muted("A dor registrada fica no seu perfil. Quando melhorar, marque \"Dor melhorou\" em Mais → Perfil.")
+        if (fit.ownPlanActive()) {
+            root.button("Registrar a dor no perfil", Btn.GHOST) {
+                main.background({ fit.reportPain(j, severity) }) { _ ->
+                    main.toast("Dor registrada no perfil. Seu plano não muda — use \"Dor hoje\" nos dias em que precisar.")
+                    refresh()
+                }
+            }
+            root.muted("Seu plano é seu (ou do seu personal): o app não troca exercícios dele sozinho. Converse com quem montou o plano se a dor continuar.")
+        } else {
+            root.button("Registrar dor e refazer o programa", Btn.GHOST) {
+                main.background({ fit.reportPain(j, severity) }) { r ->
+                    r.onSuccess { main.toast("Dor registrada; programa refeito com a restrição") }
+                    main.switchTab(Tab.WEEK)
+                }
+            }
+            root.muted("A dor registrada fica no seu perfil. Quando melhorar, marque \"Dor melhorou\" em Mais → Perfil.")
+        }
     }
 }
 

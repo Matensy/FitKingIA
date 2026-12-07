@@ -32,6 +32,17 @@ class ProgressScreen : Screen() {
             bar(c.xp.xpIntoLevel.toDouble() / (c.xp.xpIntoLevel + c.xp.xpForNext), C.ai, bottom = 4)
         }
 
+        root.h2("Calendário")
+        root.card {
+            add(TrainingCalendar(context, fit.calendar()), bottom = 6)
+            muted("Últimas 17 semanas · quanto mais forte a cor, mais séries no dia.", 12f)
+            buttonRow(
+                Triple("📊 Relatório do mês", Btn.SECONDARY) { push(MonthReportScreen(java.time.YearMonth.from(fit.clock.now()))) },
+                Triple("🗂 Exercícios", Btn.SECONDARY) { push(AllExercisesScreen()) },
+                bottom = 2,
+            )
+        }
+
         val volume = fit.volumeWeek()
         if (volume.isNotEmpty()) {
             root.h2("Volume da semana")
@@ -114,7 +125,12 @@ class ExerciseHistoryScreen(private val ex: Exercise, private val t: Performance
         root.text("${t.direction.label}${if (t.direction != TrendDirection.INSUFFICIENT_DATA) " (${Fmt.signed(t.pctPerSession, 1)}% por sessão)" else ""}", 16f, bold = true)
         if (t.e1rmBySession.size >= 2) root.add(LineChart(root.context, t.e1rmBySession.map { Dates.short(it.first) }, t.e1rmBySession.map { it.second }), bottom = 10)
         root.muted("1RM estimado pela equação de Epley a partir das suas séries (repetições + RIR). É uma aproximação.")
-        root.card { fit.exerciseLogs(ex.id).asReversed().take(15).forEach { l -> kv(Dates.short(l.date), l.sets.joinToString(" · ") { "${Fmt.num(it.loadKg, 2)}×${it.reps}" }) } }
+        fit.exerciseNote(ex.id)?.let { n -> root.card(stroke = C.fact) { text("📝 $n", 14f, bottom = 2) } }
+        root.card {
+            fit.exerciseLogs(ex.id).asReversed().take(30).forEach { l ->
+                kv(Dates.short(l.date) + "/" + (l.date.year % 100), l.sets.joinToString(" · ") { if (ex.timed) "${it.reps} s" else "${Fmt.num(it.loadKg, 2)}×${it.reps}" })
+            }
+        }
         root.explanation(Explanation.fact(fit.kb.claim(ClaimId("e1rm_equations")).statement, listOf(ClaimId("e1rm_equations"))), 13f)
     }
 }

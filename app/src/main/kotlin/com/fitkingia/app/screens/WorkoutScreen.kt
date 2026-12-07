@@ -15,6 +15,7 @@ import com.fitkingia.appcore.ActiveWorkout
 import com.fitkingia.appcore.Perceived
 import com.fitkingia.appcore.RestTimer
 import com.fitkingia.appcore.WorkoutDisplay
+import com.fitkingia.appcore.WorkoutFlow
 import com.fitkingia.appcore.WorkoutSummary
 import com.fitkingia.core.model.ExerciseId
 import com.fitkingia.core.model.Fmt
@@ -77,7 +78,7 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
             val done = setsDone(e.exercise.id)
             root.card(bottom = 6, color = if (i == index) C.accentDark else C.surface, onClick = { index = i; showWarmup = false; main.refreshTop(this) }) {
                 row(bottom = 2) {
-                    val t = text("${if (done >= e.sets) "✅" else "${i + 1}."} ${e.exercise.name}", 14f, bold = i == index, bottom = 0)
+                    val t = text("${if (done >= e.sets) "✅" else "${i + 1}."} ${e.exercise.name}${e.superset?.let { " · bi-set $it" } ?: ""}", 14f, bold = i == index, bottom = 0)
                     t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     text("$done/${e.sets}", 13f, C.muted, bottom = 0)
                 }
@@ -103,7 +104,24 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
         root.h1(ex.name)
         root.exerciseFigureToggle(ex, figureShown(id)) { if (!figureToggled.add(id)) figureToggled.remove(id); refresh() }
         root.text("${pe.sets} × ${p.target} · RIR ${p.rir} · descanso ${Dates.mmss(pe.restSeconds)}", 15f, C.accent, bold = true)
+        pe.superset?.let { letter ->
+            val mates = WorkoutFlow.block(w.session.exercises, index).filter { it != index }.map { w.session.exercises[it].exercise.name }
+            if (mates.isNotEmpty()) root.badge("Bi-set $letter · alterne com ${mates.joinToString()} · descanso no fim da volta", C.ai)
+        }
         pe.note?.let { root.muted(it) }
+        fit.lastLog(id)?.let { l ->
+            root.muted("Última vez (${Dates.short(l.date)}): " + l.sets.joinToString(" · ") { s ->
+                if (timed) "${s.reps} s" else if (s.loadKg > 0) "${Fmt.num(s.loadKg, 2)}×${s.reps}" else repetitions(s.reps)
+            }, 13f)
+        }
+        val machine = fit.exerciseNote(id)
+        val noteRow = root.row(bottom = 6) {
+            val t = text(machine?.let { "📝 $it" } ?: "📝 Anotar ajuste do aparelho (banco, pino, pegada…)", 13f, if (machine != null) C.text else C.muted, bottom = 0)
+            t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        noteRow.isClickable = true
+        noteRow.contentDescription = "Anotação do aparelho"
+        noteRow.setOnClickListener { editNote(id, ex.name, machine) }
 
         root.card(stroke = C.rule) {
             text("🟢 ${suggestion.message}", 14f)
@@ -163,12 +181,33 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
                 fit.logSet(w.id, id, n, if (timed) 0.0 else load.getValue(id), reps.getValue(id), rir[id])
                 val next = suggestion.repTargets.getOrNull(n)
                 if (next != null && !timed) reps[id] = next
-                startRest(pe.restSeconds)
-                if (n >= pe.sets && index < w.session.exercises.lastIndex) main.toast("Exercício concluído ✅ — toque em Próximo")
+                val exercises = w.session.exercises
+                // Supersérie: vai para o próximo do bloco; o descanso só vem no fim da volta.
+                val flow = WorkoutFlow.afterSet(exercises, index) { j -> setsDone(exercises[j].exercise.id) + if (j == index) 1 else 0 }
+                if (flow.rest) startRest(WorkoutFlow.restAfter(exercises, index)) else stopRest()
+                if (flow.index != index) {
+                    index = flow.index
+                    showWarmup = false
+                    main.toast("Agora: ${exercises[index].exercise.name}")
+                    main.refreshTop(this@WorkoutScreen)
+                    return@button
+                }
+                if (n >= pe.sets && index < exercises.lastIndex) main.toast("Exercício concluído ✅ — toque em Próximo")
                 refresh()
             }
         }
         root.button("ℹ️ Como fazer / por que", Btn.GHOST) { push(ExerciseScreen(null, pe)) }
+    }
+
+    /** Ajuste do aparelho (banco no furo 4, pino 7…): fica guardado e aparece toda vez. */
+    private fun editNote(id: ExerciseId, name: String, current: String?) {
+        var text = current.orEmpty()
+        main.sheet("Anotação — $name") { close ->
+            muted("Aparece aqui e no histórico do exercício, em todos os treinos.")
+            input(text, "Ex.: banco no furo 4, pegada fechada") { text = it }
+            button("Salvar") { fit.setExerciseNote(id, text.ifBlank { null }); close(); refresh() }
+            if (current != null) button("Apagar anotação", Btn.GHOST) { fit.setExerciseNote(id, null); close(); refresh() }
+        }
     }
 
     private fun finishPanel(root: LinearLayout) {

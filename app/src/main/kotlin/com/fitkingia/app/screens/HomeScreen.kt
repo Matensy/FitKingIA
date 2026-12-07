@@ -103,11 +103,45 @@ class HomeScreen(
 
     private fun noProgram(root: LinearLayout) {
         root.card(stroke = C.warning) {
-            h3("Sem programa de treino")
+            h3("Sem treino em uso")
             val s = fit.screening()
             if (s != null && !s.allowsProgram) s.messages.take(4).forEach { explanation(it) }
-            else body("Responda o questionário para o motor montar seu programa.")
-            button("Abrir questionário") { push(QuestionnaireScreen(fit.currentAnswers())) }
+            body("Monte o seu, cole o do personal ou comece de um modelo — ou deixe o app montar pelo questionário.")
+            button("📋  Montar ou colar meu treino") { push(NewPlanScreen()) }
+            button("📥  Receber do personal", Btn.SECONDARY) { push(PastePlanScreen()) }
+            button("🤖  Questionário para o app montar", Btn.SECONDARY) { push(QuestionnaireScreen(fit.currentAnswers())) }
+            if (fit.plans().isNotEmpty()) button("Escolher um dos meus treinos", Btn.GHOST) { push(PlansScreen()) }
+        }
+    }
+
+    /** "Hoje vou treinar em outro lugar": o treino do dia troca o que não tiver lá (o plano não muda). */
+    private fun placeSheet() {
+        val current = fit.todayPlace()
+        main.sheet("Onde você vai treinar hoje?") { close ->
+            muted("Só o treino de hoje muda: exercícios sem o equipamento do lugar viram o substituto mais parecido, com as mesmas séries e repetições.")
+            fit.kb.environments.forEach { env ->
+                option(env.name, if (env.equipment.isEmpty()) "Sem equipamento" else "${env.equipment.size} equipamentos", env.id == current?.id) {
+                    fit.setTodayPlace(env.id); close(); refresh()
+                }
+            }
+            if (current != null) button("No lugar de sempre", Btn.SECONDARY) { fit.setTodayPlace(null); close(); refresh() }
+        }
+    }
+
+    /** Dor só hoje: troca o que pesa nessa articulação no treino do dia. */
+    private fun painSheet() {
+        val current = fit.todayPain()
+        main.sheet("Onde dói hoje?") { close ->
+            muted("Só o treino de hoje muda. Dor forte, súbita, com inchaço ou formigamento: não treine e procure avaliação. O app não diagnostica.")
+            chips(com.fitkingia.core.model.Joint.values().map { it to it.label.replaceFirstChar { c -> c.uppercase() } }, { it == current?.joint }) { j ->
+                close()
+                main.sheet("Intensidade da dor") { c2 ->
+                    com.fitkingia.appcore.Questionnaire.PAIN_LEVELS.forEach { (sev, label) ->
+                        option(label, null, false) { fit.setTodayPain(j, sev); c2(); refresh() }
+                    }
+                }
+            }
+            if (current != null) button("Sem dor hoje", Btn.SECONDARY) { fit.setTodayPain(null); close(); refresh() }
         }
     }
 
@@ -161,6 +195,12 @@ class HomeScreen(
             buttonRow(
                 Triple("⚡ Pouco tempo", Btn.SECONDARY) { quickTime(v.quickMinutes) },
                 Triple(if (v.readiness == null) "🙂 Como estou" else "🙂 Refazer", Btn.SECONDARY) { push(ReadinessScreen()) },
+            )
+            val place = fit.todayPlace()
+            val pain = fit.todayPain()
+            buttonRow(
+                Triple(place?.let { "📍 ${it.name}" } ?: "📍 Outro lugar", if (place != null) Btn.GHOST else Btn.SECONDARY) { placeSheet() },
+                Triple(pain?.let { "🤕 ${it.joint.label.replaceFirstChar { c -> c.uppercase() }}" } ?: "🤕 Dor hoje", if (pain != null) Btn.GHOST else Btn.SECONDARY) { painSheet() },
             )
             // Com um treino em andamento, trocar o treino de hoje faria o treino aberto contar no dia errado.
             if (fit.workoutBlockingToday() == null) {

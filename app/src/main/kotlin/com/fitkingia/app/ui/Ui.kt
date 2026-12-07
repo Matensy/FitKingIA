@@ -308,5 +308,58 @@ fun ViewGroup.kv(k: String, v: String, valueColor: Int = C.text, bottom: Int = 6
     b.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
 }
 
+/**
+ * Linha de lista com nome longo à esquerda (exercício, músculo) e valor curto à direita ("3 × 8–12"):
+ * o nome quebra linha, o valor nunca é espremido.
+ */
+fun ViewGroup.itemKv(name: String, value: String, valueColor: Int = C.text, bottom: Int = 4) = row(bottom, Gravity.TOP) {
+    val a = text(name, 14f, C.muted, bottom = 0)
+    a.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) }
+    val b = text(value, 14f, valueColor, bold = true, bottom = 0, gravity = Gravity.END)
+    b.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+}
+
+/** Nome em cima e detalhe embaixo, para quando os dois podem ser longos (séries de um treino, nome no CSV). */
+fun ViewGroup.stacked(name: String, detail: String, detailColor: Int = C.text, bottom: Int = 6) = column(bottom) {
+    text(name, 14f, C.muted, bottom = 0)
+    text(detail, 14f, detailColor, bold = true, bottom = 0)
+}
+
 /** Lista com marcadores. */
 fun ViewGroup.bullets(items: List<String>, size: Float = 14f, color: Int = C.text) = items.forEach { text("•  $it", size, color, bottom = 4) }
+
+/**
+ * Campo de texto (nome do plano, treino colado, anotação). A tela guarda o valor em [onChange] sem
+ * redesenhar a cada tecla (redesenhar tiraria o foco e o teclado).
+ */
+fun ViewGroup.input(
+    value: String, hint: String, lines: Int = 1, bottom: Int = 10, numeric: Boolean = false, onChange: (String) -> Unit,
+): android.widget.EditText {
+    val e = android.widget.EditText(context)
+    e.setText(value)
+    e.hint = hint
+    e.setTextColor(C.text)
+    e.setHintTextColor(C.muted)
+    e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+    e.setPadding(dp(14), dp(12), dp(14), dp(12))
+    e.background = rounded(C.surface2, dp(12).toFloat(), C.stroke, dp(1))
+    e.contentDescription = hint
+    if (lines > 1) {
+        e.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        e.minLines = lines
+        e.maxLines = lines * 3
+        e.gravity = Gravity.TOP or Gravity.START
+        e.isVerticalScrollBarEnabled = true
+    } else {
+        e.inputType = if (numeric) android.text.InputType.TYPE_CLASS_NUMBER
+        else android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        e.setSingleLine(true)
+    }
+    e.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: android.text.Editable?) { onChange(s?.toString().orEmpty()) }
+    })
+    return add(e, bottom)
+}

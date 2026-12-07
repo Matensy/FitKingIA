@@ -33,6 +33,12 @@ class MoreScreen : Screen() {
     override fun build(root: LinearLayout) {
         fun item(icon: String, name: String, desc: String, open: () -> Screen) =
             root.card(bottom = 8, onClick = { push(open()) }) { text("$icon  $name", 16f, bold = true, bottom = 2); muted(desc) }
+        root.label("Treino")
+        item("📋", "Meus treinos", "Seus planos: montar, editar, colar, modelos prontos e qual está em uso") { PlansScreen() }
+        item("📥", "Receber treino ou relatório", "Cole a mensagem do personal (texto ou código)") { PastePlanScreen() }
+        item("📤", "Relatório para o personal", "Mande o que você fez na semana, com cargas") { SendReportScreen() }
+        item("🏋️", "Modo personal", "Alunos, planos e relatórios — sem servidor") { CoachScreen() }
+        item("⏱️", "Cronômetro de intervalos", "EMOM, Tabata, AMRAP e intervalos livres") { IntervalTimerScreen() }
         root.label("Rotina")
         item("🍽️", "Nutrição", "Metas de energia e proteína, registrar refeições por toque") { NutritionScreen() }
         item("💧", "Água", "Meta diária e histórico") { WaterScreen() }
@@ -48,6 +54,7 @@ class MoreScreen : Screen() {
         item("🔬", "Evidências", "Fontes, afirmações e regras usadas pelo motor") { EvidenceScreen() }
         root.label("Você")
         item("👤", "Perfil e dados", "Refazer questionário, dores, apagar dados") { ProfileScreen() }
+        item("💾", "Importar, exportar e cópia de segurança", "CSV de outros apps, histórico em planilha, backup e restauração") { DataScreen() }
         item("ℹ️", "Sobre o FitKingIA", "Como funciona, avisos e privacidade") { AboutScreen() }
     }
 }
@@ -442,13 +449,15 @@ class ProfileScreen : Screen() {
                 root.card(bottom = 8) {
                     text("${l.joint.label.replaceFirstChar { it.uppercase() }} · ${l.severity}/10", 15f, bold = true)
                     button("Dor melhorou — liberar exercícios", Btn.SECONDARY) {
-                        main.background({ fit.resolvePain(l.joint) }) { r -> r.onSuccess { main.toast("Programa refeito") }; refresh() }
+                        main.background({ fit.resolvePain(l.joint) }) { r -> r.onSuccess { main.toast(if (it != null) "Programa refeito" else "Dor removida do perfil") }; refresh() }
                     }
                 }
             }
         }
         root.button("Refazer questionário") { push(QuestionnaireScreen(fit.currentAnswers())) }
-        root.button("Gerar o programa de novo", Btn.SECONDARY) {
+        if (fit.ownPlanActive()) {
+            root.muted("Seu plano em uso foi montado por você ou recebido: o app não o troca. Para usar um gerado pelo motor, vá em Meus treinos → Novo plano → Gerado pelo app.", 12f)
+        } else root.button("Gerar o programa de novo", Btn.SECONDARY) {
             main.background({ fit.regenerate() }) { r ->
                 main.toast(if (r.getOrNull() is ProgramResult.Generated) "Programa atualizado" else "Não foi possível gerar — veja a triagem")
                 refresh()
@@ -471,7 +480,7 @@ class ProfileScreen : Screen() {
                 fit.photos().forEach { File(it.uri).delete() }
                 fit.deleteEverything()
                 main.toast("Dados apagados")
-                main.setRoot(QuestionnaireScreen(fit.currentAnswers(), firstRun = true))
+                main.setRoot(StartScreen())
             }
         }
         root.muted("Seus dados ficam só neste aparelho (user.db). O app não usa internet. A exportação gera um arquivo JSON com tudo o que está guardado, no lugar que você escolher.", 12f)

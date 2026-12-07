@@ -102,7 +102,9 @@ class AppUiTest {
     private fun assertShows(s: String) = assertTrue("esperava '$s' na tela:\n${screenText()}", screenText().contains(s, ignoreCase = true))
 
     private fun answerQuestionnaire() {
-        assertTrue("tela inicial: ${activity.current}\n${screenText()}", activity.current is QuestionnaireScreen)
+        assertTrue("tela inicial: ${activity.current}\n${screenText()}", activity.current is StartScreen)
+        tap("Quero que o app monte")
+        assertTrue(activity.current is QuestionnaireScreen)
         tap("Li e concordo"); tap("Começar")
         tap("Masculino")                  // avança sozinho
         tap("+1"); tap("Próximo")         // idade
@@ -343,6 +345,6 @@ class AppUiTest {
         activity.setRoot(ProgramReadyScreen(fit.submit(a))); idle()
         assertShows("Procure um profissional")
         tap("Ir para o início")
-        assertShows("Sem programa de treino")
+        assertShows("Sem treino em uso")
     }
 }

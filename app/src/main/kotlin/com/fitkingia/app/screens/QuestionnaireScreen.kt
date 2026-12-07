@@ -24,16 +24,26 @@ import java.time.DayOfWeek
  * Questionário por toque. [startAt] abre direto numa pergunta (ex.: a Home sugerindo escolher uma
  * prioridade); nesse caso "Próximo" volta ao resumo em vez de passar por todas as perguntas de novo.
  */
-class QuestionnaireScreen(private val a: Answers, private val firstRun: Boolean = false, startAt: Step? = null) : Screen() {
+class QuestionnaireScreen(
+    private val a: Answers,
+    private val firstRun: Boolean = false,
+    startAt: Step? = null,
+    /** Começo rápido: só o perfil (sem gerar treino) e depois segue para [QuickStart]. */
+    private val quick: QuickStart? = null,
+) : Screen() {
     private var index = startAt?.let { Questionnaire.steps(a).indexOf(it).coerceAtLeast(0) } ?: 0
     private var backToSummary = startAt != null
     private var busy = false
     private var hint: String? = null
 
-    private val steps get() = Questionnaire.steps(a)
+    private val steps get() = if (quick != null) Questionnaire.quickSteps(a) else Questionnaire.steps(a)
     private val step get() = steps[index.coerceAtMost(steps.lastIndex)]
 
-    override val title: String get() = if (firstRun) "Vamos montar seu treino" else "Questionário"
+    override val title: String get() = when {
+        quick != null -> "Seu perfil"
+        firstRun -> "Vamos montar seu treino"
+        else -> "Questionário"
+    }
     override val page get() = index
 
     override fun build(root: LinearLayout) {
@@ -168,13 +178,13 @@ class QuestionnaireScreen(private val a: Answers, private val firstRun: Boolean 
 
     override fun footer(root: LinearLayout) {
         if (busy) {
-            root.text("Gerando seu programa com o motor determinístico…", 14f, C.muted, gravity = Gravity.CENTER)
+            root.text(if (quick != null) "Salvando seu perfil…" else "Gerando seu programa com o motor determinístico…", 14f, C.muted, gravity = Gravity.CENTER)
             return
         }
         val last = step == Step.SUMMARY
         val nextLabel = when (step) {
             Step.WELCOME -> "Começar"
-            Step.SUMMARY -> "Gerar meu programa"
+            Step.SUMMARY -> if (quick != null) "Salvar perfil" else "Gerar meu programa"
             Step.WAIST -> if (a.waistCm == null) "Pular" else "Próximo"
             Step.SECONDARY_GOAL -> if (a.secondaryGoal == null) "Pular" else "Próximo"
             Step.PRIORITY -> if (a.priorities.isEmpty()) "Equilibrado" else "Próximo"
@@ -190,12 +200,13 @@ class QuestionnaireScreen(private val a: Answers, private val firstRun: Boolean 
     override fun onBack(): Boolean {
         if (busy) return true
         if (index > 0) { back(); return true }
-        return if (firstRun) false else { pop(); true }
+        // Aberto pela tela inicial (ou por Perfil): volta para ela; sozinho na pilha, sai do app.
+        return pop()
     }
 
     private fun back() {
         hint = null
-        if (index > 0) index-- else if (!firstRun) { pop(); return }
+        if (index > 0) index-- else { pop(); return }
         main.refreshTop(this)
     }
 
@@ -212,7 +223,8 @@ class QuestionnaireScreen(private val a: Answers, private val firstRun: Boolean 
         root.card {
             bullets(listOf(
                 "Você responde tocando nas alternativas — nada para digitar.",
-                "O treino é montado por um motor de regras com base em evidências, não inventado por IA.",
+                if (quick != null) "O treino continua sendo o seu (ou o do seu personal): o app segue o plano e ajuda a registrar, adaptar o dia e acompanhar."
+                else "O treino é montado por um motor de regras com base em evidências, não inventado por IA.",
                 "Cada recomendação tem um botão \"Por que isso?\" com a regra e as fontes.",
                 "Funciona offline. Seus dados ficam só neste aparelho.",
             ))
@@ -335,6 +347,14 @@ class QuestionnaireScreen(private val a: Answers, private val firstRun: Boolean 
         }
         busy = true
         refresh()
+        quick?.let { q ->
+            main.background({ fit.submitProfileOnly(a.deepCopy()) }) { r ->
+                busy = false
+                r.onSuccess { result -> main.setRoot(HomeScreen()); q.next(this, result) }
+                    .onFailure { hint = "Erro ao salvar: ${it.message}"; refresh() }
+            }
+            return
+        }
         main.background({ fit.submit(a.deepCopy()) }) { r ->
             busy = false
             r.onSuccess { main.setRoot(ProgramReadyScreen(it)) }

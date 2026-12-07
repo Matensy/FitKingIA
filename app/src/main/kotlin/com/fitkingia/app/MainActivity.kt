@@ -24,6 +24,8 @@ import com.fitkingia.app.notify.Notifier
 import com.fitkingia.app.notify.ReminderScheduler
 import com.fitkingia.app.screens.HomeScreen
 import com.fitkingia.app.screens.MoreScreen
+import com.fitkingia.app.screens.PastePlanScreen
+import com.fitkingia.app.screens.StartScreen
 import com.fitkingia.app.screens.ProgressScreen
 import com.fitkingia.app.screens.QuestionnaireScreen
 import com.fitkingia.app.screens.WeekScreen
@@ -108,9 +110,33 @@ class MainActivity : Activity() {
                 // Alarmes somem se o app for forçado a parar: abrir o app deixa os lembretes em dia.
                 runCatching { ReminderScheduler.schedule(applicationContext, fit) }
                 tidyReminders()
-                if (fit.hasProfile()) setRoot(HomeScreen()) else setRoot(QuestionnaireScreen(fit.currentAnswers(), firstRun = true))
+                if (fit.hasProfile()) setRoot(HomeScreen()) else setRoot(StartScreen())
+                handleShared(intent)
             }.onFailure { e -> showFatal(e) }
         }
+    }
+
+    /** Texto compartilhado de outro app (WhatsApp → Compartilhar → FitKingIA): treino, código ou relatório. */
+    private fun handleShared(i: Intent?) {
+        if (i?.action != Intent.ACTION_SEND) return
+        val text = i.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() } ?: return
+        i.action = null // girar a tela ou voltar não abre de novo
+        if (!fit.hasProfile()) { toast("Preencha seu perfil primeiro; depois cole o treino em Mais → Receber"); return }
+        push(PastePlanScreen(text))
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (::fit.isInitialized) handleShared(intent)
+    }
+
+    /**
+     * Depois de criar/receber exercícios personalizados ou restaurar uma cópia: nova instância do app
+     * sobre o mesmo user.db (os motores passam a enxergar os exercícios novos).
+     */
+    fun reloadFit(): FitKing {
+        fit = Graph.rebuild(applicationContext)
+        return fit
     }
 
     private fun buildShell(): View {
@@ -436,6 +462,50 @@ class MainActivity : Activity() {
         box.build { dialog.dismiss() }
         dialog.show()
     }
+
+    /** Manda um texto para outro app (WhatsApp, e-mail…) pelo menu de compartilhar do Android. */
+    fun shareText(subject: String, text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, text)
+        try {
+            startActivity(Intent.createChooser(send, subject))
+        } catch (e: Exception) {
+            copyText(subject, text)
+        }
+    }
+
+    fun copyText(label: String, text: String) {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+        toast("Copiado — cole na conversa")
+    }
+
+    /** Texto da área de transferência (para "Colar"). */
+    fun clipboardText(): String? {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return null
+        val clip = cm.primaryClip ?: return null
+        if (clip.itemCount == 0) return null
+        return clip.getItemAt(0).coerceToText(this)?.toString()
+    }
+
+    /** Abrir um arquivo escolhido pela pessoa (CSV, cópia de segurança), sem permissões. */
+    fun openDocument(mimes: Array<String>, callback: (Uri) -> Unit) {
+        pickerCallback = callback
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, mimes)
+        try {
+            startActivityForResult(intent, REQ_DOCUMENT)
+        } catch (e: Exception) {
+            toast("Nenhum app de arquivos disponível")
+        }
+    }
+
+    fun readText(uri: Uri): String? = try {
+        contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+    } catch (e: Exception) { null }
+
+    fun writeText(uri: Uri, text: String): Boolean = try {
+        contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        true
+    } catch (e: Exception) { false }
 
     fun pickImage(callback: (Uri) -> Unit) {
         pickerCallback = callback
