@@ -186,9 +186,7 @@ class AppUiTest {
         assertShows("Na sua ficha")
         tap("Trocar exercício")
         assertTrue(activity.current is ExercisePickerScreen)
-        assertShows("Grupos musculares")
-        tap("GLÚTEOS")
-        assertShows("Foco em glúteos")
+        assertShows("Foco em glúteos") // já abre no grupo do exercício
         assertShows("Bom para:")
         val guessed = activity.fit.kb.exercise(com.fitkingia.core.model.ExerciseId("bulgarian_split_squat"))
         val glutes = com.fitkingia.appcore.ExerciseCatalog.listing(activity.fit.kb, com.fitkingia.appcore.ExerciseCatalog.group("glutes")!!)
@@ -208,27 +206,25 @@ class AppUiTest {
         assertEquals(4, program.sessions.size)
         assertTrue(program.sessions.flatMap { it.exercises }.any { it.exercise.name == "Agachamento Búlgaro na máquina" && it.exercise.id == lunge.id })
 
-        // Segunda: o treino de segunda da ficha, com o cardio do dia e atalho para registrar.
+        // Segunda: o treino de segunda da ficha, com as observações do dia como vieram.
         activity.switchTab(Tab.HOME); idle()
         assertShows("Treino de hoje")
         assertShows("Membros Inferiores (Quadríceps e Glúteos)")
         assertShows("Leg Press 45º")
-        assertShows("📝 Cardio 20 minutos esteira")
-        tap("Registrar cardio")
-        assertTrue(activity.current is CardioScreen)
-        assertShows("Intensidade") // atividade e minutos já vieram do texto
-        tap("Moderada")
-        assertEquals(20.0, activity.fit.cardio().single().minutes, 0.01)
-        activity.pop(); idle()
+        assertShows("Cardio 20 minutos esteira")
 
-        // Ajustes por toque.
+        // Ajustes por toque: a pílula mostra o ajuste e o detalhe fica em "Ajustes de hoje".
         tap("Pouco tempo")
         val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
         texts(dialog.window!!.decorView).first { it.text == "30 min" }.performClick(); idle()
-        assertShows("limite de 30 min")
-        tap("Pouco tempo")
+        assertShows("⚡ 30 min")
+        assertFalse("o detalhe só aparece ao abrir", screenText().contains("Removido:"))
+        tap("Ajustes de hoje")
+        assertShows("Removido:")
+        tap("⚡ 30 min")
         texts(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView).first { it.text == "Tempo normal" }.performClick(); idle()
-        assertFalse(screenText().contains("limite de 30 min"))
+        assertFalse(screenText().contains("⚡ 30 min"))
+        assertShows("⚡ Pouco tempo")
 
         tap("Como estou")
         assertTrue(activity.current is ReadinessScreen)
@@ -239,7 +235,8 @@ class AppUiTest {
         tapExact("8", 3)   // motivação
         tap("Ajustar meu treino")
         assertTrue(activity.current is HomeScreen)
-        assertShows("Índice de recuperação")
+        assertNotNull(activity.fit.todayView()!!.readiness)
+        assertFalse("a pílula mostra como a pessoa está", screenText().contains("Como estou"))
 
         // Treino: registrar todas as séries do primeiro exercício e concluir.
         tap("Começar treino")
@@ -254,21 +251,14 @@ class AppUiTest {
         assertTrue(activity.current is WorkoutSummaryScreen)
         assertShows("XP ganho")
         tap("Voltar ao início")
-        assertShows("Treino de hoje concluído")
+        assertShows("Treino concluído")
 
-        // Água precisa do perfil (opcional): sem ele, a tela explica e leva ao questionário.
-        assertFalse(screenText().contains("+500 ml"))
-        activity.push(WaterScreen()); idle()
-        assertShows("Precisa do seu perfil")
-        activity.pop(); idle()
+        // Perfil é opcional: preencher depois não troca o treino colado.
         fillProfile()
         assertTrue("o treino colado continua em uso", activity.fit.ownPlanActive())
         assertEquals(4, activity.fit.program()!!.program.sessions.size)
         activity.switchTab(Tab.HOME); idle()
-        tap("+500 ml")
-        assertShows("500 /")
-        tap("7 h"); tap("Boa")
-        assertShows("Sono: 7 h")
+        assertFalse("sem água nem sono no Hoje", screenText().contains("+500 ml") || screenText().contains("Sono"))
     }
 
     @Test fun `sem perfil as telas de Mais abrem e explicam o que falta`() {
@@ -279,16 +269,14 @@ class AppUiTest {
             activity.switchTab(tab); idle()
             assertFalse(screenText().contains("Algo deu errado"))
         }
-        val screens = listOf(NutritionScreen(), WaterScreen(), SleepScreen(), CardioScreen(), MobilityScreen(), SupplementsScreen(),
-            EvidenceScreen(), ToolsScreen(), ProfileScreen(), AboutScreen(), BodyLogScreen(), PhotosScreen(), PlansScreen(), NewPlanScreen())
+        val screens = listOf(SupplementsScreen(), EvidenceScreen(), ProfileScreen(), AboutScreen(), BodyLogScreen(), PhotosScreen(),
+            PlansScreen(), NewPlanScreen(), NotificationsScreen(), DataScreen(), ExercisePickerScreen("Exercícios", null))
         for (s in screens) {
             activity.push(s); idle()
             assertFalse("${s.title}:\n${screenText()}", screenText().contains("Algo deu errado"))
             assertTrue("${s.title} em branco", texts().isNotEmpty())
             activity.pop(); idle()
         }
-        activity.push(NutritionScreen()); idle()
-        assertShows("Precisa do seu perfil")
         activity.push(NewPlanScreen()); idle()
         assertFalse("o app não monta treino sozinho", screenText().contains("Gerado pelo app"))
     }
@@ -297,7 +285,9 @@ class AppUiTest {
         tap("Já tenho meu treino")
         tap("Montar do zero")
         assertTrue(activity.current is PlanEditorScreen)
-        tap("＋ Exercício")
+        tap("Treino A")
+        assertTrue(activity.current is PlanDayScreen)
+        tap("＋ Adicionar")
         assertTrue(activity.current is ExercisePickerScreen)
         assertShows("Grupos musculares")
         assertShows("COSTAS"); assertShows("PEITO"); assertShows("GLÚTEOS"); assertShows("ABDÔMEN")
@@ -305,15 +295,19 @@ class AppUiTest {
         assertShows("Foco em costas")
         assertShows("Bom para:")
         assertTrue("figuras na lista", allViews().count { it is com.fitkingia.app.figure.ExerciseFigureView } >= 3)
-        tap("Como fazer")
+        val info = allViews().first { it.contentDescription?.toString()?.startsWith("Como fazer ") == true }
+        val chosen = info.contentDescription.toString().removePrefix("Como fazer ")
+        info.performClick(); idle()
         assertTrue(activity.current is ExerciseInfoScreen)
-        assertShows("Para que serve")
+        assertShows("Bom para")
         assertShows("Passo a passo")
         tap("Escolher este exercício")
-        assertTrue("volta ao editor: ${activity.current}", activity.current is PlanEditorScreen)
-        assertEquals(1, texts().count { it.text.toString().startsWith("1. ") })
+        assertTrue("marca e volta à lista: ${activity.current}", activity.current is ExercisePickerScreen)
+        tap("Adicionar 1 exercício")
+        assertTrue("volta ao dia: ${activity.current}", activity.current is PlanDayScreen)
+        assertShows(chosen)
         // Voltar no grupo volta ao índice, não sai da tela.
-        tap("＋ Exercício"); tap("PEITO"); assertShows("Foco em peito")
+        tap("＋ Adicionar"); tap("PEITO"); assertShows("Foco em peito")
         activity.onBackPressed(); idle()
         assertTrue(activity.current is ExercisePickerScreen)
         assertShows("Grupos musculares")
@@ -336,8 +330,8 @@ class AppUiTest {
         assertShows("Editar treino")
         tap("Editar treino"); assertTrue(activity.current is PlanEditorScreen); activity.pop(); idle()
 
-        val screens = listOf(NutritionScreen(), WaterScreen(), SleepScreen(), CardioScreen(), MobilityScreen(), SupplementsScreen(),
-            EvidenceScreen(), ToolsScreen(), ProfileScreen(), AboutScreen(), BodyLogScreen(), PhotosScreen(), ExercisePickerScreen("Exercícios", null))
+        val screens = listOf(SupplementsScreen(), EvidenceScreen(), ProfileScreen(), AboutScreen(), BodyLogScreen(), PhotosScreen(),
+            NotificationsScreen(), DataScreen(), ExercisePickerScreen("Exercícios", null), MoreScreen())
         for (s in screens) {
             activity.push(s); idle()
             assertFalse("${s.title}:\n${screenText()}", screenText().contains("Algo deu errado"))
@@ -351,13 +345,9 @@ class AppUiTest {
         assertTrue(activity.current is ExerciseScreen)
         tap("Por que isso?"); assertShows("Por que"); activity.pop(); idle()
         tap("Trocar exercício"); assertTrue(activity.current is SwapScreen)
-        tap("pts")
+        assertShows("Recomendados para trocar")
+        tap("Mais parecido")
         assertFalse(activity.fit.program()!!.program.sessions.first().exercises.any { it.exercise.id == session.exercises.first().exercise.id })
-
-        // Ferramentas por toque.
-        activity.push(NutritionScreen()); idle()
-        tap("Arroz"); tap("1½")
-        assertShows("Hoje")
     }
 
     @Test fun `treino perdido mostra opcoes A a D`() {
@@ -365,7 +355,7 @@ class AppUiTest {
         now = now.plusDays(2) // quarta, segunda ficou sem treino
         activity.switchTab(Tab.HOME); idle()
         assertShows("não realizado")
-        tap("Ver opções")
+        tap("não realizado")
         assertTrue(activity.current is MissedScreen)
         assertShows("A) "); assertShows("D) ")
         tap("Escolher C")
@@ -408,7 +398,7 @@ class AppUiTest {
         val before = activity.fit.week()!!.days
         val mon = before[0].session!!
         val wed = before[2].session!!
-        tap("Trocar o treino de hoje")
+        tap("Trocar treino")
         val dialog = texts(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView).joinToString("\n") { it.text }
         assertTrue(dialog, dialog.contains("${mon.name}, de hoje, vai para quarta"))
         tapInDialog("${wed.name} · quarta")
@@ -459,6 +449,6 @@ class AppUiTest {
         assertShows("Procure avaliação profissional")
         tap("Entendi")
         assertTrue(activity.current is HomeScreen)
-        assertShows("Sem treino em uso")
+        assertShows("Colar meu treino")
     }
 }

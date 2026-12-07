@@ -96,7 +96,7 @@ object Notifier {
             val cls = Class.forName("android.app.NotificationChannel")
             val channel = cls.getConstructor(String::class.java, CharSequence::class.java, Int::class.javaPrimitiveType)
                 .newInstance(CHANNEL_ID, "Lembretes", IMPORTANCE_DEFAULT)
-            cls.getMethod("setDescription", String::class.java).invoke(channel, "Água, treino do dia e sequência — só no horário que você escolheu.")
+            cls.getMethod("setDescription", String::class.java).invoke(channel, "Treino do dia e sequência — só no horário que você escolheu.")
             NotificationManager::class.java.getMethod("createNotificationChannel", cls).invoke(nm, channel)
         } catch (e: Exception) {
             Log.w(TAG, "não foi possível criar o canal de notificação", e)

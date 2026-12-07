@@ -25,6 +25,13 @@ Guiada por uma [pesquisa sobre os apps de treino mais usados](PESQUISA_APPS.md).
 - Só hoje: outro lugar e dor; bi-set no treino; anotação fixa por exercício.
 - Calendário, relatório do mês, CSV (importar/exportar), cópia de segurança e restauração, cronômetro de intervalos.
 
+## ✅ Fase 2.4 — Mais simples (concluída, v0.5.0)
+- Saíram do app: ferramentas/anilhas, mobilidade, cardio, sono, água (registro e lembrete), nutrição, cronômetro de intervalos e o relatório do aluno (o personal ainda lê `FK1R:`). Os motores continuam no `core` e na CLI.
+- Visual novo (kit em `app/ui/Kit.kt`): cartão do treino de hoje, pílulas de ajuste, listas com miniatura, seções recolhíveis, folha de baixo, Progresso em abas.
+- Catálogo com seleção múltipla; troca recomendada (motor de substituição) em todo lugar onde se troca exercício.
+- Reordenar segurando e arrastando (`app/ui/DragList.kt`), acessível pelo leitor de tela.
+- Foto própria por exercício (preferência `exercise_photo:<id>`, arquivo no armazenamento privado).
+
 ## ✅ Fase 2.3 — Cole do jeito que estiver (concluída, v0.4.0)
 - Começo sem questionário; perfil opcional; o app não monta mais treino (motor só na CLI e nas análises).
 - Ficha colada em qualquer formato com nomes exatos, palpites marcados para conferir, cardio e observações do dia (`user.db` v4).

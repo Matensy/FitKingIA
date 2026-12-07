@@ -8,7 +8,6 @@ import com.fitkingia.app.ui.*
 import com.fitkingia.appcore.DayPlan
 import com.fitkingia.appcore.DayStatus
 import com.fitkingia.appcore.PlanText
-import com.fitkingia.core.model.Fmt
 import com.fitkingia.core.model.SleepQuality
 import com.fitkingia.core.program.PlannedSession
 import com.fitkingia.core.program.pt
@@ -17,23 +16,21 @@ import com.fitkingia.core.recovery.ReadinessBand
 import com.fitkingia.core.recovery.ReadinessCheck
 import com.fitkingia.core.safety.ScreeningStatus
 
-/** "Hoje": treino do dia (já ajustado), atalhos de ajuste por toque, água, sono e semana. */
+/** "Hoje": o treino do dia em destaque, ajustes do dia em pílulas, a lista de exercícios e a semana. */
 class HomeScreen(
     /** Resultado da última reorganização da semana (troca de treino), mostrado até o usuário dispensar. */
     private var notice: com.fitkingia.appcore.ReorderResult? = null,
 ) : Screen() {
     override val title = "Hoje"
     override val tab = Tab.HOME
-    private var sleepHours: Double? = null
 
     override fun build(root: LinearLayout) {
         val today = fit.clock.now().toLocalDate()
-        val xp = fit.xpStatus()
-        root.muted(Dates.long(today), 14f)
         root.row(bottom = 14) {
-            badge("🔥 ${fit.streak()} dia(s)", C.warning, bottom = 0)
-            val lvl = badge("Nível ${xp.level} · ${xp.xpIntoLevel}/${xp.xpIntoLevel + xp.xpForNext} XP", C.ai, bottom = 0)
-            (lvl.layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
+            val d = text(Dates.long(today).replaceFirstChar { it.uppercase() }, 14f, C.muted, bottom = 0)
+            d.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            val streak = fit.streak()
+            if (streak > 0) badge("🔥 $streak ${if (streak == 1) "dia" else "dias"}", C.warning, bottom = 0)
         }
 
         val view = fit.todayView()
@@ -41,31 +38,30 @@ class HomeScreen(
             noProgram(root)
         } else {
             view.unfinished?.let { w ->
-                root.card(stroke = C.accent) {
-                    h3("Treino em andamento")
+                root.card(stroke = C.accent, onClick = { fit.activeWorkout()?.let { push(WorkoutScreen(it)) } }) {
                     val day = w.startedAt.toLocalDate()
-                    muted("${w.plan?.name ?: "Treino"} · começou ${if (day == view.date) "" else "${DayScreen.ref(day, view.date)}, "}às ${Dates.time(w.startedAt)}")
-                    button("Retomar treino") { fit.activeWorkout()?.let { push(WorkoutScreen(it)) } }
+                    listRow("Treino em andamento", "${w.plan?.name ?: "Treino"} · começou ${if (day == view.date) "" else "${DayScreen.ref(day, view.date)}, "}às ${Dates.time(w.startedAt)}",
+                        leading = { addView(context.circle("⏱", tint(C.accent, 60))) }, trailing = { trailingText("Retomar ›", C.accent, 14f, bold = true) }, padV = 0)
                 }
             }
             for (missed in view.pendingMissed) {
                 root.card(stroke = C.warning, onClick = { push(MissedScreen(missed)) }) {
-                    h3("Treino de ${missed.day.pt()} não realizado")
-                    muted("${missed.session?.name}. Sem problema — escolha como seguir a semana.")
-                    text("Ver opções →", 14f, C.accent, bold = true, bottom = 2)
+                    listRow("Treino de ${missed.day.pt()} não realizado", "${missed.session?.name} · toque para ver as opções",
+                        leading = { addView(context.circle("!", tint(C.warning, 60), C.warning)) }, trailing = { trailingText("›", C.muted, 22f) }, padV = 0)
                 }
             }
             lastWeekCard(root)
             if (fit.screening()?.status == ScreeningStatus.CAUTION) root.card(stroke = C.warning, onClick = { push(ProfileScreen()) }) {
                 text("⚠️ Liberado com cautela — toque para ver os cuidados", 14f, C.warning, bottom = 2)
             }
-            notice?.let { n -> root.reorderNotice(n, onUndo = undoAction(n) { notice = it; refresh() }) { notice = null; refresh() } }
+            notice?.let { n ->
+                root.reorderNotice(n, onUndo = undoAction(n) { notice = it; refresh() },
+                    onWhy = { fit.whyOn(view.date)?.let { push(WhyScreen(it)) } }) { notice = null; refresh() }
+            }
             todayCard(root, view)
             reminderInvite(root)
         }
-        waterCard(root)
-        sleepCard(root)
-        fit.week()?.let { weekStrip(root, it.days) }
+        fit.week()?.let { weekStrip(root, it.days, today) }
     }
 
     /**
@@ -78,7 +74,7 @@ class HomeScreen(
         root.card(stroke = C.warning) {
             h3(if (missed.size == 1) "Semana passada: 1 treino ficou sem fazer" else "Semana passada: ${missed.size} treinos ficaram sem fazer")
             missed.forEach { d -> muted("• ${d.day.ptCapitalized()} ${Dates.short(d.date)}: ${d.session?.name ?: "Treino"}", 14f) }
-            muted("A semana virou, então esses treinos não passam para esta semana: ela começa com o programa normal. Sem culpa — o que conta é a constância.", 13f)
+            muted("Eles não passam para esta semana, que começa com o plano normal. O que conta é a constância.", 13f)
             buttonRow(
                 Triple("Ver semana passada", Btn.SECONDARY) { push(WeekScreen(fit.weekStart().minusWeeks(1))) },
                 Triple("Entendi", Btn.GHOST) { fit.dismissLastWeekMissed(); refresh() },
@@ -88,22 +84,24 @@ class HomeScreen(
     }
 
     private fun noProgram(root: LinearLayout) {
-        root.card(stroke = C.warning) {
-            h3("Sem treino em uso")
-            val s = fit.screening()
-            if (s != null && !s.allowsProgram) s.messages.take(4).forEach { explanation(it) }
-            body("Cole o seu treino do jeito que estiver, monte escolhendo os exercícios por grupo muscular ou comece de um modelo.")
-            button("📋  Colar meu treino") { push(PastePlanScreen()) }
-            button("✍️  Montar ou usar um modelo", Btn.SECONDARY) { push(NewPlanScreen()) }
-            if (fit.plans().isNotEmpty()) button("Escolher um dos meus treinos", Btn.GHOST) { push(PlansScreen()) }
+        val s = fit.screening()
+        if (s != null && !s.allowsProgram) root.card(stroke = C.warning) { s.messages.take(4).forEach { explanation(it) } }
+        root.heroCard {
+            onHero("COMECE AQUI", 12f, 0xB3, bold = true)
+            onHero("Seu treino no app", 24f, bold = true, bottom = 6)
+            onHero("Cole a ficha do jeito que estiver ou monte escolhendo os exercícios por grupo muscular.", 14f, 0xE6, bottom = 16)
+            heroButton("📋  Colar meu treino") { push(PastePlanScreen()) }
         }
+        root.button("✍️  Montar ou usar um modelo", Btn.SECONDARY) { push(NewPlanScreen()) }
+        if (fit.plans().isNotEmpty()) root.button("Escolher um dos meus treinos", Btn.GHOST) { push(PlansScreen()) }
     }
 
     /** "Hoje vou treinar em outro lugar": o treino do dia troca o que não tiver lá (o plano não muda). */
     private fun placeSheet() {
         val current = fit.todayPlace()
         main.sheet("Onde você vai treinar hoje?") { close ->
-            muted("Só o treino de hoje muda: exercícios sem o equipamento do lugar viram o substituto mais parecido, com as mesmas séries e repetições.")
+            muted("Só o treino de hoje muda: o que precisar de equipamento que não tem lá vira o mais parecido, com as mesmas séries.", 13f)
+            space(6)
             fit.kb.environments.forEach { env ->
                 option(env.name, if (env.equipment.isEmpty()) "Sem equipamento" else "${env.equipment.size} equipamentos", env.id == current?.id) {
                     fit.setTodayPlace(env.id); close(); refresh()
@@ -117,7 +115,8 @@ class HomeScreen(
     private fun painSheet() {
         val current = fit.todayPain()
         main.sheet("Onde dói hoje?") { close ->
-            muted("Só o treino de hoje muda. Dor forte, súbita, com inchaço ou formigamento: não treine e procure avaliação. O app não diagnostica.")
+            muted("Só o treino de hoje muda. Dor forte, súbita, com inchaço ou formigamento: não treine e procure avaliação.", 13f)
+            space(6)
             chips(com.fitkingia.core.model.Joint.values().map { it to it.label.replaceFirstChar { c -> c.uppercase() } }, { it == current?.joint }) { j ->
                 close()
                 main.sheet("Intensidade da dor") { c2 ->
@@ -133,78 +132,67 @@ class HomeScreen(
     private fun todayCard(root: LinearLayout, v: com.fitkingia.appcore.TodayView) {
         val plan = v.today
         when {
-            plan.status == DayStatus.DONE -> root.card(stroke = C.success) {
-                h2("✅ Treino de hoje concluído", top = 0)
-                muted("Recuperação também é parte do treino. Hidrate-se e durma bem.")
-                plan.session?.let { s -> button("Ver sessão", Btn.SECONDARY) { push(SessionScreen(s, plan.sessionId, plan.date)) } }
+            plan.status == DayStatus.DONE -> {
+                root.heroCard(intArrayOf(0xFF2BB673.toInt(), 0xFF1D8A57.toInt())) {
+                    onHero("HOJE", 12f, 0xB3, bold = true)
+                    onHero("Treino concluído ✅", 24f, bold = true, bottom = 6)
+                    onHero(plan.session?.name ?: "Bom trabalho!", 14f, 0xE6, bottom = if (plan.session != null) 16 else 2)
+                    plan.session?.let { s -> heroButton("Ver o treino") { push(SessionScreen(s, plan.sessionId, plan.date)) } }
+                }
             }
             v.session != null -> sessionCard(root, v, v.session!!)
-            else -> root.card {
-                h2("😴 Dia de descanso", top = 0)
-                body("Nenhum treino de força planejado para hoje. Caminhada leve ou mobilidade ajudam sem atrapalhar a recuperação.")
-                doTodayOptions(this) { r -> notice = r; main.refreshTop(this@HomeScreen) }
-                buttonRow(
-                    Triple("🧘 Mobilidade", Btn.SECONDARY) { push(MobilityScreen()) },
-                    Triple("🚶 Cardio", Btn.SECONDARY) { push(CardioScreen()) },
-                )
+            else -> {
+                root.heroCard(intArrayOf(0xFF2A3140.toInt(), 0xFF1B1F27.toInt())) {
+                    onHero("HOJE", 12f, 0xB3, bold = true)
+                    onHero("Dia de descanso 😴", 24f, bold = true, bottom = 6)
+                    onHero("Recuperar também faz parte do treino.", 14f, 0xE6, bottom = 2)
+                }
+                doTodayOptions(root) { r -> notice = r; main.refreshTop(this@HomeScreen) }
             }
         }
     }
 
     private fun sessionCard(root: LinearLayout, v: com.fitkingia.appcore.TodayView, s: PlannedSession) {
-        root.card(stroke = C.accent) {
-            label("Treino de hoje")
-            h2(v.title ?: s.name, top = 0)
-            muted("~${s.estimatedMinutes} min · ${s.exercises.size} exercícios" + (v.quickMinutes?.let { " · limite de $it min" } ?: ""))
-            v.readiness?.let { r ->
-                val color = when (r.band) { ReadinessBand.NORMAL -> C.success; ReadinessBand.REDUCED -> C.warning; else -> C.danger }
-                badge("Índice de recuperação ${r.score} · ${r.band.label}", color)
-            }
-            space(4)
-            s.exercises.forEach { e ->
-                val p = e.prescription
-                row(bottom = 6) {
-                    val t = text(e.exercise.name, 15f, bottom = 0)
-                    t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    text("${e.sets} × ${p.target}", 14f, C.muted, bottom = 0)
-                }
-            }
-            if (v.changes.isNotEmpty()) {
-                divider()
-                label("Ajustes de hoje")
-                v.changes.take(8).forEach { muted("• ${it.description} — ${it.reason}") }
-            }
-            v.notes.forEach { explanation(it, 13f) }
-            if (PlanText.noteLines(s.notes).isNotEmpty()) { divider(); dayNotes(this@HomeScreen, s.notes) }
-            space(6)
-            button("▶  Começar treino") { startOrAsk(s, v.sessionId, v.readinessId) }
-            buttonRow(
-                Triple("⚡ Pouco tempo", Btn.SECONDARY) { quickTime(v.quickMinutes) },
-                Triple(if (v.readiness == null) "🙂 Como estou" else "🙂 Refazer", Btn.SECONDARY) { push(ReadinessScreen()) },
-            )
-            val place = fit.todayPlace()
-            val pain = fit.todayPain()
-            buttonRow(
-                Triple(place?.let { "📍 ${it.name}" } ?: "📍 Outro lugar", if (place != null) Btn.GHOST else Btn.SECONDARY) { placeSheet() },
-                Triple(pain?.let { "🤕 ${it.joint.label.replaceFirstChar { c -> c.uppercase() }}" } ?: "🤕 Dor hoje", if (pain != null) Btn.GHOST else Btn.SECONDARY) { painSheet() },
-            )
-            // Com um treino em andamento, trocar o treino de hoje faria o treino aberto contar no dia errado.
-            if (fit.workoutBlockingToday() == null) {
-                button("🔄  Trocar o treino de hoje", Btn.SECONDARY) { swapTodaySheet { r -> notice = r; main.refreshTop(this@HomeScreen) } }
-            } else {
-                muted("🔒 Para trocar o treino de hoje, conclua ou descarte antes o treino em andamento.", 13f)
-            }
-            buttonRow(
-                Triple("📋 Detalhes", Btn.GHOST) { push(SessionScreen(s, v.sessionId, v.date)) },
-                // Explica o treino que está hoje — inclusive quando veio de outro dia.
-                Triple("🔬 Por que hoje?", Btn.GHOST) { fit.whyOn(v.date)?.let { push(WhyScreen(it)) } },
-            )
+        root.heroCard {
+            onHero("TREINO DE HOJE", 12f, 0xB3, bold = true)
+            onHero(s.name, 24f, bold = true, bottom = 6)
+            onHero("⏱ ~${s.estimatedMinutes} min   ·   ${s.exercises.size} exercícios", 14f, 0xE6, bottom = 16)
+            heroButton("▶  Começar treino") { startOrAsk(s, v.sessionId, v.readinessId) }
         }
+        val place = fit.todayPlace()
+        val pain = fit.todayPain()
+        val r = v.readiness
+        root.pillRow(listOfNotNull(
+            Pill(v.quickMinutes?.let { "⚡ $it min" } ?: "⚡ Pouco tempo", v.quickMinutes != null) { quickTime(v.quickMinutes) },
+            Pill(place?.let { "📍 ${it.name}" } ?: "📍 Outro lugar", place != null) { placeSheet() },
+            Pill(pain?.let { "🤕 ${it.joint.label.replaceFirstChar { c -> c.uppercase() }}" } ?: "🤕 Dor hoje", pain != null) { painSheet() },
+            Pill(r?.let { "🙂 ${it.band.label}" } ?: "🙂 Como estou", r != null) { push(ReadinessScreen()) },
+            // Com um treino em andamento, trocar o treino de hoje faria o treino aberto contar no dia errado.
+            if (fit.workoutBlockingToday() != null) null
+            else Pill("🔄 Trocar treino") { swapTodaySheet { res -> notice = res; main.refreshTop(this@HomeScreen) } },
+        ))
+        if (v.changes.isNotEmpty() || v.notes.isNotEmpty()) {
+            val n = v.changes.size
+            root.collapsible("Ajustes de hoje", if (n == 1) "1 mudança no treino — toque para ver" else "$n mudanças no treino — toque para ver") {
+                v.changes.forEach { c -> text("• ${c.description}", 14f, bottom = 1); muted(c.reason, 12f) }
+                v.notes.forEach { explanation(it, 13f) }
+            }
+        }
+        root.section("Exercícios", "Detalhes") { push(SessionScreen(s, v.sessionId, v.date)) }
+        root.listCard {
+            s.exercises.forEachIndexed { i, e ->
+                if (i > 0) hairline(70)
+                exerciseRow(this, e.exercise, detail = setsText(e.sets, e.prescription.target) + (e.superset?.let { " · bi-set $it" } ?: ""),
+                    trailing = { trailingText("›", C.muted, 22f) }) { push(ExerciseScreen(s, e)) }
+            }
+        }
+        root.dayNotesCard(s.notes)
     }
 
     private fun quickTime(current: Int?) {
         main.sheet("Quanto tempo você tem hoje?") { close ->
-            muted("O motor corta primeiro o que é redundante e mantém os exercícios principais.")
+            muted("O app corta primeiro o que é redundante e mantém os exercícios principais.", 13f)
+            space(6)
             chips(listOf(20, 25, 30, 35, 40, 45, 50, 60).map { it to "$it min" }, { it == current }) { m ->
                 fit.setQuickMinutes(m); close(); refresh()
             }
@@ -212,56 +200,30 @@ class HomeScreen(
         }
     }
 
-    private fun waterCard(root: LinearLayout) {
-        val w = fit.water() ?: return
-        root.card(onClick = { push(WaterScreen()) }) {
-            row(bottom = 6) {
-                val t = text("💧 Água", 16f, bold = true, bottom = 0)
-                t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text("${Fmt.int(w.progress.consumedMl)} / ${Fmt.int(w.target.totalMl)} ml", 14f, C.muted, bottom = 0)
-            }
-            bar(w.progress.pct / 100.0, if (w.progress.pct >= 100) C.success else C.fact)
-            buttonRow(
-                Triple("+250 ml", Btn.SECONDARY) { fit.addWater(250); refresh() },
-                Triple("+500 ml", Btn.SECONDARY) { fit.addWater(500); refresh() },
-                Triple("Desfazer", Btn.GHOST) { fit.undoWater(); refresh() },
-            )
-        }
-    }
-
-    private fun sleepCard(root: LinearLayout) {
-        val last = fit.sleep().firstOrNull()
-        val night = fit.clock.now().toLocalDate().minusDays(1)
-        if (last != null && last.nightOf == night) {
-            root.card(onClick = { push(SleepScreen()) }) {
-                text("😴 Sono: ${Fmt.num(last.hours)} h · ${SleepScreen.QUALITY[last.quality - 1]}", 15f, bottom = 2)
-            }
-            return
-        }
-        root.card {
-            h3("😴 Como você dormiu?")
-            val h = sleepHours
-            if (h == null) {
-                chips(SleepScreen.HOURS.map { it to SleepScreen.hoursLabel(it) }, { false }, small = true) { sleepHours = it; refresh() }
-            } else {
-                muted("${SleepScreen.hoursLabel(h)} — e a qualidade?")
-                chips(SleepScreen.QUALITY.mapIndexed { i, q -> (i + 1) to q }, { false }, small = true) { q ->
-                    fit.logSleep(h, q); sleepHours = null; refresh()
-                }
-            }
-        }
-    }
-
-    private fun weekStrip(root: LinearLayout, days: List<DayPlan>) {
+    /** Semana em 7 círculos (letra do dia e número), coloridos pelo status. */
+    private fun weekStrip(root: LinearLayout, days: List<DayPlan>, today: java.time.LocalDate) {
+        root.section("Sua semana", "Ver semana") { main.switchTab(Tab.WEEK) }
         root.card(onClick = { main.switchTab(Tab.WEEK) }) {
-            label("Semana")
             row(bottom = 4) {
                 days.forEach { d ->
                     val cell = column(bottom = 0) {
                         setGravity(Gravity.CENTER_HORIZONTAL)
-                        text(Dates.dayShort(d.date), 12f, C.muted, bottom = 2, gravity = Gravity.CENTER)
-                        text(statusIcon(d.status, d.session != null), 16f, bottom = 0, gravity = Gravity.CENTER)
+                        text(Dates.dayShort(d.date).take(1), 12f, if (d.date == today) C.accent else C.muted, bold = d.date == today, bottom = 6, gravity = Gravity.CENTER)
+                        val (bg, fg) = when (d.status) {
+                            DayStatus.DONE -> C.success to C.onAccent
+                            DayStatus.TODAY -> C.accent to C.onAccent
+                            DayStatus.MISSED -> tint(C.warning, 70) to C.warning
+                            DayStatus.MISSED_RESOLVED -> tint(C.fact, 60) to C.fact
+                            DayStatus.PLANNED -> C.surface2 to C.text
+                            DayStatus.REST -> android.graphics.Color.TRANSPARENT to (if (d.session != null) C.text else C.muted)
+                        }
+                        addView(context.circle(d.date.dayOfMonth.toString(), bg, fg, sizeDp = 34, textSp = 13f))
+                        // Pontinho embaixo: dia com treino.
+                        val dot = android.view.View(context)
+                        dot.background = rounded(if (d.session != null && d.status != DayStatus.DONE) C.accent else android.graphics.Color.TRANSPARENT, dp(2).toFloat())
+                        addView(dot, LinearLayout.LayoutParams(dp(4), dp(4)).apply { topMargin = dp(5) })
                     }
+                    cell.contentDescription = "${d.day.ptCapitalized()} ${d.date.dayOfMonth}: ${statusIcon(d.status, d.session != null)} ${d.session?.name ?: "descanso"}"
                     cell.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
             }
@@ -314,17 +276,16 @@ class ReadinessScreen : Screen() {
     }
 }
 
-/**
- * Observações do dia do plano (cardio, aquecimento, recados, como vieram na ficha) e, quando uma fala de
- * cardio, o atalho para registrar já com a atividade e os minutos do texto.
- */
-internal fun LinearLayout.dayNotes(from: Screen, notes: String?) {
+/** Observações do dia do plano (cardio, aquecimento, recados), como vieram na ficha. */
+internal fun LinearLayout.dayNotes(notes: String?) {
     val lines = PlanText.noteLines(notes)
     if (lines.isEmpty()) return
     label("Também neste dia")
     lines.forEach { muted("📝 $it", 14f) }
-    lines.firstOrNull { PlanText.mentionsCardio(it) }?.let { c ->
-        val (kind, minutes) = PlanText.cardioPrefill(c)
-        button("🚶  Registrar cardio", Btn.GHOST, bottom = 4) { from.push(CardioScreen(kind, minutes)) }
-    }
+}
+
+/** As observações do dia num cartão próprio (nada quando não há). */
+internal fun LinearLayout.dayNotesCard(notes: String?) {
+    if (PlanText.noteLines(notes).isEmpty()) return
+    card { dayNotes(notes) }
 }

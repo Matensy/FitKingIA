@@ -35,7 +35,8 @@ class RemindersTest {
         val s = ReminderSettings(waterEnabled = true, waterEveryHours = 3, windowStart = 6, windowEnd = 22,
             workoutEnabled = true, workoutHour = 6, motivationEnabled = true)
         assertTrue(Reminders.save(env.app, s))
-        assertEquals(s, Reminders.settings(env.app))
+        // A água saiu do app: a preferência antiga fica no banco, mas o lembrete não liga.
+        assertEquals(s.copy(waterEnabled = false), Reminders.settings(env.app))
         assertEquals("true", env.app.repo.pref(ReminderSettings.KEY_WATER))
         assertEquals("3", env.app.repo.pref(ReminderSettings.KEY_WATER_EVERY))
         assertEquals("6", env.app.repo.pref(ReminderSettings.KEY_WORKOUT_HOUR))
@@ -483,10 +484,11 @@ class RemindersTest {
         assertFalse(Reminders.settings(env.app).anyEnabled)
     }
 
-    @Test fun `aceitar o convite liga agua e treino e nao pergunta de novo`() {
+    @Test fun `aceitar o convite liga o treino e nao pergunta de novo`() {
         val env = envWithProgram()
         val s = assertNotNull(Reminders.acceptInvite(env.app))
-        assertTrue(s.waterEnabled && s.workoutEnabled)
+        assertTrue(s.workoutEnabled)
+        assertFalse(s.waterEnabled, "a água saiu do app")
         assertFalse(s.motivationEnabled)
         assertEquals(Triple(8, 21, 18), Triple(s.windowStart, s.windowEnd, s.workoutHour))
         assertFalse(Reminders.showInvite(env.app))

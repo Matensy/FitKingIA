@@ -6,6 +6,17 @@ Desde a 0.3.0 o centro é **o treino da pessoa**: montado por ela, colado do per
 
 Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, falta interface ou expansão) · ⬜ planejado
 
+## Mais simples (0.5.0)
+
+| Área | Status | Onde |
+|---|---|---|
+| **Visual novo**: cartão do treino de hoje, pílulas de ajuste, listas com miniatura, seções recolhíveis, folha de baixo, Progresso em abas | ✅ | `app/ui/Kit.kt`, `HomeScreen`, `ProgressScreen` |
+| **Troca recomendada** (mais parecidos primeiro) no plano, no dia, no treino e na ficha colada | ✅ | `SubstitutionEngine`, `ReplaceExerciseScreen`, `SwapScreen` |
+| **Catálogo com seleção múltipla** ao montar um dia | ✅ | `ExercisePickerScreen` |
+| **Segurar e arrastar** dias e exercícios (com ações de acessibilidade) | ✅ | `app/ui/DragList.kt` |
+| **Foto própria** por exercício (no lugar da ilustração) | ✅ | `FitKing.exercisePhoto`, `app/screens/Rows.kt` |
+| Ferramentas/anilhas, mobilidade, cardio, sono, água, nutrição, cronômetro, relatório do aluno | removidos do app na 0.5.0 — motores seguem no `core`/CLI | `core/tools`, `core/nutrition`… |
+
 ## Ficha colada e catálogo (0.4.0)
 
 | Área | Status | Onde |
@@ -34,7 +45,7 @@ Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, fal
 | **Calendário** (17 semanas) e **relatório do mês** com diferença para o mês anterior | ✅ | `appcore/Analytics.kt`, `MonthReportScreen` |
 | **CSV**: importar (Strong, Hevy, planilha) e exportar no formato do Strong | ✅ | `appcore/WorkoutCsv.kt`, `DataScreen` |
 | **Cópia de segurança** completa e restauração | ✅ | `UserRepository.exportJson/restoreJson` |
-| **Cronômetro de intervalos** (EMOM, Tabata, AMRAP, intervalos) | ✅ | `IntervalTimer`, `IntervalTimerScreen` |
+| **Cronômetro de intervalos** (EMOM, Tabata, AMRAP, intervalos) | ✅ no `appcore` · fora do app desde a 0.5.0 | `IntervalTimer` |
 | Tipos de série (drop, falha), progressão configurável por exercício, inventário de anilhas por academia, voz, platô | ⬜ | ver [PESQUISA_APPS.md](PESQUISA_APPS.md) |
 
 ## Motores
@@ -64,18 +75,18 @@ Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, fal
 | **Simulador "E se?"** (dias, tempo, casa × academia) | ✅ no `core` · fora do app desde a 0.4.0 | `ProgramSimulator` |
 | **Semana de descarga (deload)** sugerida por queda persistente + prontidão baixa | ✅ | `DeloadAdvisor` |
 | **Hidratação**: meta, registro +250/+500 ml | ✅ | `core/hydration` |
-| **Lembretes locais** (água abaixo do ritmo, treino do dia, sequência), sem servidor | ✅ | `appcore/Reminders.kt`, `app/notify`, `NotificationsScreen` |
-| **Nutrição**: metas de energia/proteína, registro por toque (alimento + porções); na CLI também em linguagem natural | ✅ (10 alimentos TACO; expandir) | `core/nutrition`, `NutritionScreen` |
+| **Lembretes locais** (treino do dia, sequência), sem servidor; água desligada no app desde a 0.5.0 | ✅ | `appcore/Reminders.kt`, `app/notify`, `NotificationsScreen` |
+| **Nutrição**: metas de energia/proteína, registro por toque (alimento + porções); na CLI também em linguagem natural | ✅ no `core`/CLI · fora do app desde a 0.5.0 | `core/nutrition` |
 | **Suplementos**: informação baseada em evidência, sem prescrição | ✅ | `supplements.json` |
 | **Composição corporal**: IMC e cintura/altura com ressalvas | ✅ · ⬜ massa muscular estimada | `BodyMetrics` |
 | **"Desinchar"** — flutuação de peso vs. tendência | ✅ | `WeightTrend` |
 | **Tracker corporal** (peso, cintura) com gráfico e média móvel | ✅ | `BodyLogScreen`, `ProgressScreen` |
 | **Progresso visual** (fotos frente/lado/costas, só no aparelho) | ✅ | `PhotosScreen` |
-| **Sono**: registro, média e noites ≥ 7 h; entra no check-in | ✅ · ⬜ correlações pessoais | `SleepScreen` |
+| **Sono**: registro, média e noites ≥ 7 h; entra no check-in | ✅ no `appcore` (check-in) · tela fora do app desde a 0.5.0 | `appcore` |
 | **Cardio**: registro e minutos da semana vs. OMS | ✅ | `CardioScreen` |
-| **Mobilidade** | 🟡 registro por região · ⬜ exercícios guiados | `MobilityScreen` |
+| **Mobilidade** | 🟡 registro no `appcore` · fora do app desde a 0.5.0 | `appcore` |
 | **Gamificação** discreta (XP, nível, streak) | ✅ | `core/gamification` |
-| **Ferramentas**: anilhas, 1RM, volume, aquecimento | ✅ | `core/tools`, `OneRepMax` |
+| **Ferramentas**: anilhas, 1RM, volume, aquecimento | ✅ no `core` (aquecimento e 1RM no treino/Progresso) · tela fora do app desde a 0.5.0 | `core/tools`, `OneRepMax` |
 | **Timer de descanso** (vibração + som) | ✅ | `WorkoutScreen` |
 | **Semana** com status por dia (feito, perdido, replanejado); semanas anteriores (só consulta) e a próxima; qualquer dia abre o treino; fazer hoje o treino de outro dia; trocar dias de hoje em diante ou na próxima semana (só nessa semana ou todas), com desfazer | ✅ · calendário em Progresso | `WeekScreen`, `DayScreen`, `appcore/WeekReorder.kt` |
 | **Animações** de navegação, toque, cronômetro em anel e comemoração (respeitam "remover animações") | ✅ | `app/ui/Motion.kt` |
@@ -101,5 +112,5 @@ Legenda: ✅ implementado e testado · 🟡 parcial (domínio/banco prontos, fal
 | Testes de unidade, integração, banco, motor de regras, geração (216 cenários), prioridade por região (~300 cenários), questionário (90 combinações), UI (Robolectric), regressão e diálogo | ✅ ~920 testes |
 | Banco distribuído não vazio (`fitness.db`) separado do `user.db` | ✅ |
 | Privacidade: local, consentimento, exportar (JSON e CSV), cópia de segurança e restauração, apagar dados, sem permissão de internet | ✅ · ⬜ criptografia (SQLCipher) |
-| App Android (Kotlin, telas em código, SQLite do sistema) — APK em `dist/` | ✅ v0.4.0 — ver [ADR 0004](adr/0004-apk-sem-agp.md) |
+| App Android (Kotlin, telas em código, SQLite do sistema) — APK em `dist/` | ✅ v0.5.0 — ver [ADR 0004](adr/0004-apk-sem-agp.md) |
 | Checagem de API do Android 8 no build | ✅ `:app:checkAndroidApi` |

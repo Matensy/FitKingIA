@@ -79,8 +79,11 @@ class WorkoutRestTest {
 
     private fun texts() = all().filterIsInstance<TextView>().map { it.text.toString() }
 
+    /** Toca no botão com [label] (ou na linha clicável que contém o texto, como os itens de menu). */
     private fun tap(label: String) {
-        val t = all().filterIsInstance<TextView>().firstOrNull { it.text.toString().contains(label) && it.isClickable }
+        val matches = all().filterIsInstance<TextView>().filter { it.text.toString().contains(label) }
+        val t: View? = matches.firstOrNull { it.isClickable }
+            ?: matches.firstNotNullOfOrNull { m -> generateSequence(m.parent as? View) { it.parent as? View }.firstOrNull { it.isClickable } }
         assertNotNull("botão '$label' não está na tela: ${texts()}", t)
         t!!.performClick()
         idle()
@@ -115,7 +118,7 @@ class WorkoutRestTest {
         tap("Registrar série")
         assertEquals("Descanso " + mmss(total), ring())
 
-        tap("Como fazer / por que")
+        tap("Como fazer e por quê")
         assertTrue(activity.current is ExerciseScreen)
         advance(5)
         activity.onBackPressed(); idle()
@@ -157,13 +160,13 @@ class WorkoutRestTest {
 
     @Test fun beginnersSeeTheMovementOpenAndCanHideIt() {
         startWorkout(ExperienceLevel.NONE)
-        assertEquals("iniciante vê a figura sem precisar tocar", 1, all().filterIsInstance<ExerciseFigureView>().size)
+        assertEquals("iniciante vê a figura sem precisar tocar", 1, all().filterIsInstance<ExerciseFigureView>().count { it.interactive })
         tap("Esconder o movimento")
-        assertTrue(all().none { it is ExerciseFigureView })
+        assertTrue(all().none { it is ExerciseFigureView && it.interactive })
         tap("Próximo")
-        assertEquals("o próximo exercício também abre com a figura", 1, all().filterIsInstance<ExerciseFigureView>().size)
+        assertEquals("o próximo exercício também abre com a figura", 1, all().filterIsInstance<ExerciseFigureView>().count { it.interactive })
         tap("Anterior")
-        assertTrue("a escolha de esconder vale enquanto o treino está aberto", all().none { it is ExerciseFigureView })
+        assertTrue("a escolha de esconder vale enquanto o treino está aberto", all().none { it is ExerciseFigureView && it.interactive })
     }
 
     @Test fun repetitionsAreWrittenInPortuguese() {

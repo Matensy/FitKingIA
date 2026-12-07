@@ -1,9 +1,11 @@
 package com.fitkingia.app.screens
 
+import android.view.Gravity
 import android.widget.LinearLayout
 import com.fitkingia.app.Screen
 import com.fitkingia.app.Tab
 import com.fitkingia.app.figure.exerciseFigureCard
+import com.fitkingia.appcore.ExerciseCatalog
 import com.fitkingia.app.ui.*
 import com.fitkingia.appcore.DayPlan
 import com.fitkingia.appcore.DayStatus
@@ -47,21 +49,18 @@ class WeekScreen(
         val past = ws.isBefore(current)
         val future = ws.isAfter(current)
         val p = week.program.program
-        root.muted("${Dates.short(ws)} a ${Dates.short(ws.plusDays(6))} · ${p.split.name}", 14f)
-        if (future) {
-            root.text(if (week.planned == 1) "1 treino planejado" else "${week.planned} treinos planejados", 16f, bold = true, bottom = 14)
-        } else {
-            root.text("${week.done} de ${week.planned} treinos feitos", 16f, bold = true)
-            root.bar(if (week.planned == 0) 0.0 else week.done.toDouble() / week.planned, C.success, bottom = 14)
+        root.card(bottom = 14) {
+            if (future) text(if (week.planned == 1) "1 treino planejado" else "${week.planned} treinos planejados", 18f, bold = true, bottom = 2)
+            else {
+                text("${week.done} de ${week.planned} treinos feitos", 18f, bold = true, bottom = 8)
+                bar(if (week.planned == 0) 0.0 else week.done.toDouble() / week.planned, C.success, height = 10)
+            }
+            muted("${Dates.short(ws)} a ${Dates.short(ws.plusDays(6))} · ${p.split.name}", 13f)
         }
         week.plan?.reason?.takeIf { it.isNotBlank() }?.let { reason ->
             root.card(stroke = C.fact) { text("↪️ ${if (future) "Semana já trocada" else "Semana replanejada"}: $reason", 14f, bottom = 2) }
         }
-        root.muted(when {
-            past -> "Semana que passou: só consulta. Treinos que ficaram sem fazer não passam para a semana seguinte."
-            future -> "Toque em um dia para ver o treino ou trocar a ordem dessa semana (ou de todas, daí em diante)."
-            else -> "Toque em um dia para ver o treino, fazer hoje ou trocar a ordem."
-        }, 13f)
+        if (past) root.muted("Semana que passou: só consulta.", 13f)
         val remarked = if (future) "↪️ Remarcado nessa semana" else "↪️ Remarcado nesta semana"
         for (d in week.days) {
             // Numa semana que passou o programa atual pode ser outro: não diz "remarcado" por comparação com ele.
@@ -105,48 +104,65 @@ class WeekScreen(
         val color = when (d.status) {
             DayStatus.DONE -> C.success; DayStatus.MISSED -> C.warning; DayStatus.TODAY -> C.accent; else -> null
         }
-        root.card(bottom = 8, stroke = color, onClick = { push(DayScreen(d.date)) }) {
-            row(bottom = 2) {
-                val t = text("${d.day.ptCapitalized()} ${Dates.short(d.date)}", 15f, bold = true, bottom = 0)
-                t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text("${HomeScreen.statusIcon(d.status, s != null)} ${if (s == null && d.status == DayStatus.REST) "Descanso" else d.status.label}", 13f, color ?: C.muted, bottom = 0)
-            }
-            if (s != null) muted("${s.name} · ~${s.estimatedMinutes} min · ${s.exercises.size} exercícios")
-            if (d.status == DayStatus.MISSED_RESOLVED) muted("Opção ${d.missedOption} escolhida")
-            else if (programDay != null && programDay != d.day) muted(remarked)
-            if (s == null && d.workouts.isNotEmpty()) muted("Treino extra registrado")
+        val status = if (s == null && d.status == DayStatus.REST) "Descanso" else d.status.label
+        val extra = when {
+            d.status == DayStatus.MISSED_RESOLVED -> "Opção ${d.missedOption} escolhida"
+            programDay != null && programDay != d.day -> remarked
+            s == null && d.workouts.isNotEmpty() -> "Treino extra registrado"
+            else -> null
+        }
+        root.card(bottom = 8, stroke = if (d.status == DayStatus.TODAY) C.accent else null, onClick = { push(DayScreen(d.date)) }) {
+            listRow(
+                s?.name ?: status,
+                listOfNotNull("${d.day.ptCapitalized()} ${Dates.short(d.date)}", status.takeIf { s != null },
+                    s?.let { "${it.exercises.size} exercícios · ~${it.estimatedMinutes} min" }, extra).joinToString(" · "),
+                leading = {
+                    val box = column(bottom = 0) {
+                        setGravity(Gravity.CENTER)
+                        background = rounded(color?.let { tint(it, 45) } ?: C.surface2, dp(14).toFloat())
+                        text(Dates.dayShort(d.date).uppercase(), 10f, color ?: C.muted, bold = true, bottom = 0, gravity = Gravity.CENTER)
+                        text(d.date.dayOfMonth.toString(), 18f, color ?: C.text, bold = true, bottom = 0, gravity = Gravity.CENTER)
+                    }
+                    box.layoutParams = LinearLayout.LayoutParams(dp(50), dp(54))
+                },
+                trailing = { trailingText(HomeScreen.statusIcon(d.status, s != null), color ?: C.muted, 16f) },
+                titleColor = if (s == null) C.muted else C.text, padV = 0,
+            )
         }
     }
 }
 
-/** Sessão: exercícios com prescrição; toque para detalhes, troca e "por que". */
+/** Sessão: lista de exercícios com figura e séries; tocar abre o exercício. */
 class SessionScreen(private val session: PlannedSession, private val sessionId: Long?, private val date: LocalDate?) : Screen() {
     override val title get() = session.name
 
     override fun build(root: LinearLayout) {
-        root.muted(listOfNotNull(date?.let { Dates.long(it) }, "~${session.estimatedMinutes} min", session.budgetMinutes?.let { "tempo do dia $it min" }).joinToString(" · "), 14f)
-        session.exercises.forEachIndexed { i, e ->
-            val p = e.prescription
-            root.card(bottom = 8, onClick = { push(ExerciseScreen(session, e)) }) {
-                row(bottom = 2) {
-                    val t = text("${i + 1}. ${e.exercise.name}", 16f, bold = true, bottom = 0)
-                    t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    badge(e.role.label, if (e.role.name == "MAIN") C.accent else C.muted, bottom = 0)
-                }
-                muted("${e.sets} séries × ${p.target} · RIR ${p.rir} · descanso ${Fmt.num(e.restSeconds / 60.0)} min · cadência ${p.tempo}")
-                e.note?.let { muted(it) }
+        root.muted(listOfNotNull(date?.let { Dates.long(it).replaceFirstChar { c -> c.uppercase() } }, "~${session.estimatedMinutes} min",
+            "${session.exercises.size} exercícios").joinToString(" · "), 14f)
+        root.space(6)
+        root.listCard {
+            session.exercises.forEachIndexed { i, e ->
+                if (i > 0) hairline(70)
+                val p = e.prescription
+                exerciseRow(this, e.exercise, "${i + 1}. ${e.exercise.name}",
+                    detail = listOfNotNull(setsText(e.sets, p.target), "descanso ${Dates.mmss(e.restSeconds)}", e.superset?.let { "bi-set $it" }, e.note).joinToString(" · "),
+                    trailing = { trailingText("›", C.muted, 22f) }) { push(ExerciseScreen(session, e)) }
             }
         }
-        val today = fit.clock.now().toLocalDate()
-        if (date == null || !date.isAfter(today)) root.button("▶  Fazer este treino agora") { startOrAsk(session, sessionId, null) }
+        root.dayNotesCard(session.notes)
         // Explica o treino que a semana mostra nesse dia (se veio de outro dia, diz isso), não o dia do programa.
         date?.takeIf { d -> fit.week(d)?.days?.firstOrNull { it.date == d }?.session?.key == session.key }?.let { d ->
             fit.whyOn(d)?.let { w -> root.button("🔬 ${w.title}", Btn.GHOST) { push(WhyScreen(w)) } }
         }
     }
+
+    override fun footer(root: LinearLayout) {
+        val today = fit.clock.now().toLocalDate()
+        if (date == null || !date.isAfter(today)) root.button("▶  Fazer este treino agora") { startOrAsk(session, sessionId, null) }
+    }
 }
 
-/** Detalhe do exercício: como fazer, músculos, histórico, por que, trocar, dor. */
+/** Detalhe do exercício: figura (ou foto sua), séries, como fazer, histórico e ações (trocar, dor, favoritar). */
 class ExerciseScreen(private val session: PlannedSession?, private val pe: PlannedExercise) : Screen() {
     override val title get() = pe.exercise.name
 
@@ -154,40 +170,34 @@ class ExerciseScreen(private val session: PlannedSession?, private val pe: Plann
         val kb = fit.kb
         val ex = pe.exercise
         val p = pe.prescription
-        root.exerciseFigureCard(ex)
-        root.card(stroke = C.accent) {
-            label("Prescrição")
-            text("${pe.sets} × ${p.target}", 22f, bold = true, bottom = 2)
-            muted("RIR ${p.rir} (repetições sobrando) · descanso ${Fmt.num(p.restSeconds.first / 60.0)}–${Fmt.num(p.restSeconds.last / 60.0)} min · cadência ${p.tempo}")
-        }
+        root.exerciseFigureCard(ex, fit.exercisePhoto(ex.id))
+        root.statTiles(
+            Triple("${pe.sets}", if (pe.sets == 1) "série" else "séries", C.accent),
+            Triple(p.target.removeSuffix(" s"), if (pe.exercise.timed) "segundos" else "repetições", C.text),
+            Triple(Dates.mmss(pe.restSeconds), "descanso · RIR ${p.rir}", C.text),
+        )
         root.card {
-            kv("Padrão", kb.patternName(ex.pattern))
-            kv("Principais", ex.primaryMuscles.joinToString { kb.muscleName(it) })
-            if (ex.secondaryMuscles.isNotEmpty()) kv("Secundários", ex.secondaryMuscles.joinToString { kb.muscleName(it) })
-            kv("Equipamento", ex.equipment.joinToString { kb.equipment(it).name }.ifEmpty { "nenhum" })
-            kv("Dificuldade", "${ex.difficulty}/5")
+            label("Bom para")
+            text(ex.primaryMuscles.joinToString { kb.muscleName(it) }, 16f, bold = true, bottom = 2)
+            if (ex.secondaryMuscles.isNotEmpty()) muted("Também: ${ex.secondaryMuscles.joinToString { kb.muscleName(it) }}", 13f)
+            muted(listOf(kb.patternName(ex.pattern), ex.equipment.joinToString { kb.equipment(it).name }.ifEmpty { "sem equipamento" }, "cadência ${p.tempo}").joinToString(" · "), 13f)
         }
-        if (ex.instructions.isNotEmpty()) { root.h2("Passo a passo"); root.card { ex.instructions.forEachIndexed { i, s -> body("${i + 1}. $s") } } }
-        if (ex.commonMistakes.isNotEmpty()) { root.h2("Erros comuns"); root.card { bullets(ex.commonMistakes) } }
-        if (ex.safetyNotes.isNotEmpty()) { root.h2("Segurança"); root.card(stroke = C.warning) { bullets(ex.safetyNotes) } }
-        if (ex.progressionMethods.isNotEmpty()) { root.h2("Como progredir"); root.card { bullets(ex.progressionMethods) } }
+        exerciseDetails(root, ex)
 
         val logs = fit.exerciseLogs(ex.id)
         if (logs.isNotEmpty()) {
-            root.h2("Seu histórico")
+            root.section("Seu histórico", top = 6)
             root.card {
                 logs.takeLast(5).asReversed().forEach { l ->
                     kv(Dates.short(l.date), l.sets.joinToString(" · ") { s -> (if (s.loadKg > 0) "${Fmt.num(s.loadKg, 2)}×" else "") + s.reps })
                 }
             }
         }
-        val sp = fit.program()
-        if (sp != null && sp.program.sessions.any { s -> s.exercises.any { it.exercise.id == ex.id } }) {
-            val day = session?.day?.takeIf { d -> sp.program.sessions.any { s -> s.day == d && s.exercises.any { it.exercise.id == ex.id } } }
-            root.button("🔬 Por que isso?", Btn.SECONDARY) { push(WhyScreen(fit.why.forExercise(sp.program, ex.id, day))) }
-        }
-        root.button("🔁 Trocar exercício", Btn.SECONDARY) { push(SwapScreen(session, pe, null)) }
-        root.button("🤕 Sinto dor neste exercício", Btn.SECONDARY) { push(PainScreen(session, pe)) }
+        root.buttonRow(
+            Triple("⇄ Trocar exercício", Btn.SECONDARY) { push(SwapScreen(session, pe, null)) },
+            Triple("🤕 Sinto dor", Btn.SECONDARY) { push(PainScreen(session, pe)) },
+        )
+        photoButtons(root, ex)
         val profile = fit.profile()
         val fav = profile?.favoriteExercises?.contains(ex.id) == true
         root.buttonRow(
@@ -199,6 +209,11 @@ class ExerciseScreen(private val session: PlannedSession?, private val pe: Plann
                 }
             },
         )
+        val sp = fit.program()
+        if (sp != null && sp.program.sessions.any { s -> s.exercises.any { it.exercise.id == ex.id } }) {
+            val day = session?.day?.takeIf { d -> sp.program.sessions.any { s -> s.day == d && s.exercises.any { it.exercise.id == ex.id } } }
+            root.button("🔬 Por que isso?", Btn.GHOST) { push(WhyScreen(fit.why.forExercise(sp.program, ex.id, day))) }
+        }
     }
 }
 
@@ -246,26 +261,27 @@ class SwapScreen(
 
     override fun build(root: LinearLayout) {
         val result = fit.substitutes(pe.exercise, painJoint, painSeverity) ?: return
-        root.muted("Substitutos para ${pe.exercise.name}, por padrão de movimento, músculos, equipamento, nível e dor relatada.", 14f)
-        result.notes.forEach { root.card(stroke = C.warning) { text("🟢 $it", 14f, bottom = 2) } }
+        root.label("Trocando")
+        root.listCard { exerciseRow(this, pe.exercise, detail = setsText(pe.sets, pe.prescription.target), thumbDp = 64) }
         if (session != null || workoutId != null) {
-            root.label("Aplicar em")
-            val labels = if (workoutId != null) listOf(false to "Só neste treino", true to "Neste treino e no programa")
-            else listOf(false to "Só nesta sessão", true to "Todo o programa")
-            root.chips(labels, { it == allSessions }) { allSessions = it; refresh() }
+            val labels = if (workoutId != null) listOf(false to "Só neste treino", true to "Treino e plano")
+            else listOf(false to "Só nesta sessão", true to "Todo o plano")
+            root.segmented(labels, allSessions) { allSessions = it; refresh() }
         }
-        for (o in result.options) {
-            root.card(onClick = { apply(o.exercise.id) }) {
-                row(bottom = 2) {
-                    val t = text(o.exercise.name, 16f, bold = true, bottom = 0)
-                    t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    text("${o.score.toInt()} pts", 12f, C.muted, bottom = 0)
-                }
-                o.reasons.take(4).forEach { muted("• $it", 12f) }
+        result.notes.forEach { root.card(stroke = C.warning) { text("🟢 $it", 14f, bottom = 2) } }
+        root.section(if (painJoint != null) "Recomendados (menos carga no ${painJoint.label})" else "Recomendados para trocar", top = 4)
+        root.listCard {
+            result.options.forEachIndexed { i, o ->
+                if (i > 0) hairline(70)
+                exerciseRow(this, o.exercise, detail = (if (i == 0) "⭐ Mais parecido · " else "") + swapTags(o.reasons),
+                    trailing = { trailingText("＋", C.accent, 20f, bold = true) }) { apply(o.exercise.id) }
             }
         }
         // Aparelho ocupado / prefere um específico: qualquer exercício da lista (ou um personalizado).
-        root.button("🔎  Escolher outro da lista", Btn.GHOST) { push(ExercisePickerScreen("Trocar ${pe.exercise.name}") { id -> apply(id) }) }
+        root.button("🔎  Escolher outro no catálogo", Btn.SECONDARY) {
+            val g = ExerciseCatalog.GROUPS.firstOrNull { gr -> pe.exercise.focus.any { it.value in gr.muscles } }
+            push(ExercisePickerScreen("Trocar ${pe.exercise.name}", onPick = { id -> apply(id) }, startGroup = g?.key))
+        }
     }
 
     private fun apply(to: com.fitkingia.core.model.ExerciseId) {

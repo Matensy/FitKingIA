@@ -12,8 +12,21 @@ O FitKingIA não deixa uma IA "inventar treino". No app, **o treino é o seu** (
 
 ## 📱 App Android
 
-**Baixe o APK:** [`dist/FitKingIA-0.4.0.apk`](dist/FitKingIA-0.4.0.apk) (Android 8.0+, sem internet, sem conta). Instala por cima da 0.1.0–0.3.0 sem perder dados.
+**Baixe o APK:** [`dist/FitKingIA-0.5.0.apk`](dist/FitKingIA-0.5.0.apk) (Android 8.0+, sem internet, sem conta). Instala por cima da 0.1.0–0.4.0 sem perder dados.
 No celular: abrir o arquivo → permitir "instalar apps desconhecidos" para o gerenciador de arquivos/navegador → Instalar.
+
+### Novidades da 0.5.0 — mais simples, mais direto
+
+- **Menos coisa**: saíram do app ferramentas/anilhas, mobilidade, cardio, sono, água (registro e lembrete), nutrição, cronômetro de intervalos e o relatório do aluno para o personal. O app fica no treino: Hoje, Semana, Progresso e Mais com três grupos (Treino, Você, Saiba mais). Os dados antigos continuam no aparelho e na cópia de segurança; o personal ainda lê relatórios `FK1R:` recebidos.
+- **Visual novo**: cartão do treino de hoje em destaque com "▶ Começar treino", ajustes do dia em pílulas (⚡ Pouco tempo, 📍 Outro lugar, 🤕 Dor hoje, 🙂 Como estou, 🔄 Trocar treino) e o detalhe recolhido em "Ajustes de hoje"; listas de exercícios com miniatura, nome e séries × repetições; semana em círculos; Progresso em abas (Treinos, Força, Corpo) com os números da semana no topo; folha de baixo deslizando e seções que abrem no lugar, com animação.
+- **Montar o treino mais rápido**: no dia do plano, "＋ Adicionar" abre o catálogo por grupo muscular em pílulas (Peito, Costas, Glúteos…) e dá para **marcar vários exercícios** e adicionar de uma vez.
+- **Troca recomendada**: em qualquer exercício (no plano, no dia de hoje, no treino ou na ficha colada), ⇄ mostra **os recomendados para trocar** — os mais parecidos primeiro (mesmo movimento, mesmos músculos), o primeiro marcado "⭐ Mais parecido" —, e o catálogo continua a um toque. O nome da sua ficha continua o mesmo.
+- **Segurar e arrastar**: no editor, dias e exercícios mudam de ordem segurando e arrastando (ou pela alça ≡); sem setas. O leitor de tela oferece "Mover para cima/baixo".
+- **Treino**: séries em lista (feitas ✓, a atual, as que faltam), sugestão de carga dentro do cartão de registro, aquecimento recolhido; "Registrar série" aparece sem rolar.
+- **Foto sua em cada exercício**: "📷 Usar uma foto minha" (a máquina da sua academia, a sua execução) troca a ilustração nas listas e no treino. A foto fica só no aparelho, reduzida, e some ao apagar os dados. Fotos de bancos de outros apps ou academias não podem ser copiadas (têm direitos autorais); por isso o app usa ilustrações próprias e, se quiser, as suas fotos.
+
+![0.5.0: Hoje com cartão do treino e pílulas, treino com séries em lista, dia do plano com arrastar e trocar, recomendados para trocar](docs/img/telas-10.png)
+![0.5.0: catálogo por grupo com seleção múltipla, Progresso em abas, exercício com números grandes e Mais enxuto](docs/img/telas-11.png)
 
 ### Novidades da 0.4.0 — cole do jeito que estiver
 
@@ -44,13 +57,13 @@ Tudo é **por toque** — nada para digitar (exceto nomes e fichas coladas):
 
 1. **Perfil (opcional)**, por toque: sexo, idade, altura, peso, objetivo, experiência, local, dias, atividade, triagem de segurança e dores. No resumo, tocar numa linha volta à pergunta.
 2. O **motor determinístico** (CLI) gera programas e mostra *por quê* e **"Seu objetivo × seu treino"**; no app ele não monta treino — quem tinha um programa gerado nas versões anteriores continua com ele, editável em Meus treinos.
-3. **Hoje**: treino do dia já ajustado; "⚡ Pouco tempo" (20–60 min) e "🙂 Como estou" (avaliação → índice de recuperação) refazem a sessão; "🔄 Trocar o treino de hoje" por outro da semana; treino perdido abre as opções A–D; água (+250/+500) e sono.
+3. **Hoje**: treino do dia já ajustado; "⚡ Pouco tempo" (20–60 min) e "🙂 Como estou" (avaliação → índice de recuperação) refazem a sessão; "🔄 Trocar treino" por outro da semana; treino perdido abre as opções A–D.
 4. **Semana**: "‹ Anterior / Próxima ›" navega entre as semanas que passaram (só consulta: o que foi feito e o que ficou sem fazer), a atual e a próxima; tocar num dia mostra o treino; "Fazer este treino hoje" (desta semana) e "Trocar com outro dia" (de hoje em diante ou na próxima semana; só nessa semana ou todas), com avisos de pernas em dias seguidos ou perto do esporte e "↩️ Desfazer".
-5. **Treino**: ilustração animada do movimento ("👁 Ver o movimento"), carga sugerida pelo seu histórico (dupla progressão), aquecimento, anilhas, séries por toque (carga, repetições, RIR), cronômetro de descanso em anel com vibração, troca de exercício, resumo com recordes, XP e confete.
-6. **Progresso**: consistência, calendário, volume semanal por músculo, 1RM estimado e tendência, sugestão de semana de descarga, recordes, peso e cintura (média móvel, IMC, cintura/altura), fotos de progresso.
-7. **Mais**: meus treinos, modo personal, relatório para o personal, cronômetro de intervalos, importar/exportar e cópia de segurança, **lembretes** (água só quando está abaixo do ritmo, treino do dia, sequência — notificações do próprio aparelho, desligadas até você ligar), nutrição (alimentos TACO por toque), água, sono, cardio, mobilidade, suplementos, evidências, exercícios por grupo muscular, anilhas/1RM/aquecimento, perfil (opcional), dores, exportar e apagar dados.
+5. **Treino**: ilustração animada do movimento ("👁 Ver o movimento"), carga sugerida pelo seu histórico (dupla progressão), aquecimento, séries por toque (carga, repetições, RIR), cronômetro de descanso em anel com vibração, troca de exercício com os recomendados, resumo com recordes, XP e confete.
+6. **Progresso** (abas Treinos, Força e Corpo): consistência, calendário, séries da semana por músculo, recordes, 1RM estimado e tendência, sugestão de semana de descarga, peso e cintura (média móvel, IMC, cintura/altura), fotos de progresso.
+7. **Mais**: meus treinos, receber treino, exercícios por grupo muscular, **lembretes** (treino do dia e sequência — notificações do próprio aparelho, desligadas até você ligar), modo personal, perfil (opcional) e dores, importar/exportar e cópia de segurança, suplementos, evidências, sobre.
 
-As "fotos" dos exercícios são **ilustrações animadas desenhadas pelo próprio app** (119 movimentos, todos os 125 exercícios mapeados; para iniciantes a ilustração já vem aberta no treino) — não usamos fotos de terceiros. Navegação com transições curtas, toques com mola e animações que respeitam a opção "remover animações" do Android (sem animação, a ilustração mostra o início e o fim do movimento lado a lado).
+As "fotos" dos exercícios são **ilustrações animadas desenhadas pelo próprio app** (119 movimentos, todos os 125 exercícios mapeados; para iniciantes a ilustração já vem aberta no treino) — não usamos fotos de terceiros. Desde a 0.5.0 dá para pôr **uma foto sua** em cada exercício. Navegação com transições curtas, toques com mola e animações que respeitam a opção "remover animações" do Android (sem animação, a ilustração mostra o início e o fim do movimento lado a lado).
 
 ![Telas](docs/img/telas-1.png)
 ![Telas](docs/img/telas-2.png)

@@ -126,7 +126,7 @@ class StudentScreen(private val studentId: Long) : Screen() {
         }
         val reports = fit.studentReports(sid)
         root.h2("Relatórios")
-        if (reports.isEmpty()) root.muted("O aluno manda pelo app dele (Mais → Relatório para o personal). Cole a mensagem em Modo personal → Relatório.", 13f)
+        if (reports.isEmpty()) root.muted("Relatórios recebidos por código (FK1R:…) aparecem aqui.", 13f)
         reports.forEach { r ->
             val pct = if (r.planned > 0) r.done * 100 / r.planned else null
             root.card(onClick = { push(ReportDetailScreen(r)) }) {
@@ -201,38 +201,4 @@ fun LinearLayout.reportView(r: StudentReport, kb: KnowledgeBase) {
         }
     }
     muted("Carga × repetições @ repetições sobrando (RIR).", 12f)
-}
-
-/** Lado do aluno: manda o relatório do período ao personal (texto + código). */
-class SendReportScreen : Screen() {
-    override val title = "Relatório para o personal"
-    private var days = 7
-    private var name: String? = null
-    private var note = ""
-
-    override fun build(root: LinearLayout) {
-        if (name == null) name = fit.studentName().orEmpty()
-        root.label("Seu nome (como o personal te conhece)")
-        root.input(name.orEmpty(), "Seu nome") { name = it; fit.setStudentName(it) }
-        root.label("Período")
-        root.chips(listOf(7 to "Última semana", 14 to "2 semanas", 30 to "30 dias"), { it == days }, small = true) { days = it; refresh() }
-        val to = fit.clock.now().toLocalDate()
-        val from = to.minusDays((days - 1).toLong())
-        val r = fit.studentReport(from, to, name?.ifBlank { null } ?: "Aluno", note.ifBlank { null })
-        root.card {
-            kv("Treinos feitos", "${r.done} de ${r.planned}")
-            kv("Séries", r.workouts.sumOf { it.sets.size }.toString())
-            r.workouts.forEach { w -> muted("• ${Dates.short(w.date)} ${w.session} (${w.sets.size} séries)", 13f) }
-        }
-        root.label("Recado (opcional)")
-        root.input(note, "Ex.: senti o ombro no desenvolvimento", lines = 2) { note = it }
-        root.button("📤  Enviar ao personal") {
-            // O campo não redesenha a tela a cada letra: confere o nome só na hora de enviar.
-            val who = name.orEmpty().trim()
-            if (who.isEmpty()) { main.toast("Escreva seu nome para o personal saber de quem é"); return@button }
-            val rep = fit.studentReport(from, to, who, note.trim().ifEmpty { null })
-            main.shareText("Relatório de treino", fit.studentReportMessage(rep))
-        }
-        root.muted("Vai uma mensagem com o resumo e um código. O personal cola o código no FitKingIA dele.", 12f)
-    }
 }

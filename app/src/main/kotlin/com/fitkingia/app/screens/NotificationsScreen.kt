@@ -14,7 +14,7 @@ import com.fitkingia.app.ui.*
 import com.fitkingia.appcore.ReminderSettings
 import com.fitkingia.appcore.Reminders
 
-/** Lembretes locais (água, treino do dia, sequência) configurados só por toque. */
+/** Lembretes locais (treino do dia e sequência) configurados só por toque. */
 class NotificationsScreen : Screen() {
     override val title = "Lembretes"
 
@@ -25,18 +25,6 @@ class NotificationsScreen : Screen() {
         val s = Reminders.settings(fit)
         root.muted("Avisos do próprio aparelho, sem internet. O FitKingIA só lembra quando faz sentido — e nunca fora do horário que você escolher.", 14f)
         permissionCard(root, s)
-
-        root.card {
-            toggle("💧 Água", "Só avisa se você estiver abaixo do ritmo da sua meta para a hora. Meta batida, silêncio.", s.waterEnabled) {
-                change(s.copy(waterEnabled = it), turningOn = it)
-            }
-            if (s.waterEnabled) {
-                label("Conferir a cada")
-                chips(ReminderSettings.WATER_INTERVALS.map { it to "$it h" }, { it == s.waterEveryHours }, small = true, bottom = 4) {
-                    change(s.copy(waterEveryHours = it))
-                }
-            }
-        }
 
         root.card {
             toggle("🏋️ Treino do dia", "Só em dia de treino que ainda não foi feito, com o nome do treino e o tempo estimado.", s.workoutEnabled) {
@@ -164,14 +152,14 @@ class NotificationsScreen : Screen() {
 /**
  * Convite na tela Hoje: os lembretes vêm desligados e só existiam em Mais › Lembretes. Depois do
  * primeiro programa, um cartão pergunta uma vez. "Ligar" pede a permissão (Android 13+) e só então liga
- * água e treino; "Agora não" (ou permissão negada) guarda a resposta e o cartão não volta.
+ * o lembrete do treino; "Agora não" (ou permissão negada) guarda a resposta e o cartão não volta.
  */
 fun Screen.reminderInvite(root: LinearLayout) {
     if (!Reminders.showInvite(fit)) return
     val s = Reminders.settings(fit)
     root.card(stroke = C.accent) {
-        h3("🔔 Quer lembretes de água e do treino?")
-        muted("Avisos do próprio aparelho, sem internet: água só quando você estiver abaixo do ritmo da meta e o treino do dia às ${s.workoutHour}h, sempre entre ${s.windowStart}h e ${s.windowEnd}h. Dá para ajustar ou desligar em Mais › Lembretes.", 14f)
+        h3("🔔 Quer um lembrete do treino?")
+        muted("Aviso do próprio aparelho, sem internet, às ${s.workoutHour}h nos dias de treino que ainda não foram feitos. Dá para mudar em Mais › Lembretes.", 14f)
         buttonRow(
             Triple("Agora não", Btn.SECONDARY) { Reminders.dismissInvite(fit); refresh() },
             Triple("Ligar", Btn.PRIMARY) { acceptReminderInvite() },
@@ -196,7 +184,7 @@ private fun Screen.turnOnFromInvite() {
     Reminders.acceptInvite(fit)
     ReminderScheduler.schedule(main, fit)
     if (Notifier.canPost(main)) {
-        main.toast("Lembretes de água e do treino ligados. Ajuste em Mais › Lembretes.")
+        main.toast("Lembrete do treino ligado. Ajuste em Mais › Lembretes.")
         refresh()
     } else {
         // Ligados aqui, mas bloqueados no Android: a tela de Lembretes explica e leva às configurações.

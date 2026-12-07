@@ -30,7 +30,7 @@ class StartScreen : Screen() {
         path("📨", "Meu personal me mandou um treino", "Cole a mensagem (texto ou código do FitKingIA). O app reconhece dias, exercícios, séries e técnicas.") { PastePlanScreen() }
         path("🏋️", "Sou personal", "Cadastre alunos, monte planos, mande por mensagem e receba os relatórios — sem servidor.") { CoachScreen() }
         root.space(4)
-        root.muted("O perfil (idade, peso, cuidados de saúde) é opcional e fica em Mais → Perfil e dados: serve à triagem de segurança e às metas de água e energia.", 12f)
+        root.muted("O perfil (idade, peso, cuidados de saúde) é opcional e fica em Mais → Perfil e dados: serve à triagem de segurança e aos lembretes.", 12f)
     }
 
     override fun onBack(): Boolean = false

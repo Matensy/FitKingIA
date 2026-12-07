@@ -390,6 +390,21 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     fun exerciseNote(id: ExerciseId): String? = repo.exerciseNote(id)
     fun setExerciseNote(id: ExerciseId, note: String?) = repo.setExerciseNote(id, note, now())
 
+    /**
+     * Foto própria do exercício (a máquina da sua academia, a sua execução): caminho de um arquivo no armazenamento
+     * privado do app. Null = o app mostra a ilustração. Fica só no aparelho.
+     */
+    fun exercisePhoto(id: ExerciseId): String? = if (repo.hasUser()) repo.pref(PHOTO_PREF + id.value) else null
+
+    fun setExercisePhoto(id: ExerciseId, path: String?) {
+        start()
+        repo.setPref(PHOTO_PREF + id.value, path)
+    }
+
+    /** Todas as fotos próprias (para apagar os arquivos junto com os dados). */
+    fun exercisePhotos(): Map<ExerciseId, String> =
+        if (repo.hasUser()) repo.prefsWithPrefix(PHOTO_PREF).mapKeys { ExerciseId(it.key.removePrefix(PHOTO_PREF)) } else emptyMap()
+
     // ----------------------------------------------------------------- compartilhar (sem servidor)
 
     /** Mensagem pronta para mandar o plano (WhatsApp, e-mail…). */
@@ -1143,6 +1158,7 @@ class FitKing(baseKb: KnowledgeBase, db: SqlDatabase, val clock: AppClock = Syst
     fun trendOf(id: ExerciseId): PerformanceTrend = Trends.of(id, repo.exerciseLogs(id), window = 12)
 
     companion object {
+        private const val PHOTO_PREF = "exercise_photo:"
         const val MAX_MEAL_XP_PER_DAY = 5
 
         /** Quantas semanas para trás a tela Semana mostra. */

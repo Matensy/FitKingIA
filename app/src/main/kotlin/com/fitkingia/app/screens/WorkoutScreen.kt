@@ -38,7 +38,6 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
     private val load = HashMap<ExerciseId, Double>()
     private val reps = HashMap<ExerciseId, Int>()
     private val rir = HashMap<ExerciseId, Int>()
-    private var showWarmup = false
     /** Iniciantes começam com a ilustração aberta; os outros, fechada (só nesta tela, como o aquecimento). */
     private var figureByDefault: Boolean? = null
     /** Exercícios em que a pessoa inverteu o padrão (abriu ou escondeu a ilustração). */
@@ -59,32 +58,37 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
 
         val totalSets = exercises.sumOf { it.sets }
         val doneSets = exercises.sumOf { setsDone(it.exercise.id).coerceAtMost(it.sets) }
-        root.muted("$doneSets de $totalSets séries · começou às ${Dates.time(w.startedAt)}", 13f)
-        root.bar(doneSets.toDouble() / totalSets, C.success, bottom = 12)
+        root.row(bottom = 6) {
+            val t = text("$doneSets de $totalSets séries", 14f, bold = true, bottom = 0)
+            t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text("começou às ${Dates.time(w.startedAt)}", 13f, C.muted, bottom = 0)
+        }
+        root.bar(doneSets.toDouble() / totalSets, C.success, height = 8, bottom = 14)
 
         if (finishing) { finishPanel(root); return }
 
         val pe = exercises[index]
         exerciseCard(root, pe, exercises.size)
         root.buttonRow(
-            Triple("← Anterior", Btn.SECONDARY) { if (index > 0) { index--; showWarmup = false; main.refreshTop(this) } },
-            Triple("🔁 Trocar", Btn.SECONDARY) { push(SwapScreen(null, pe, null, workoutId = w.id)) },
-            Triple("Próximo →", Btn.SECONDARY) { if (index < exercises.lastIndex) { index++; showWarmup = false; main.refreshTop(this) } },
+            Triple("← Anterior", Btn.SECONDARY) { if (index > 0) { index--; main.refreshTop(this) } },
+            Triple("⇄ Trocar", Btn.SECONDARY) { push(SwapScreen(null, pe, null, workoutId = w.id)) },
+            Triple("Próximo →", Btn.SECONDARY) { if (index < exercises.lastIndex) { index++; main.refreshTop(this) } },
         )
         root.button("Finalizar treino", if (doneSets >= totalSets) Btn.PRIMARY else Btn.GHOST) { finishing = true; main.refreshTop(this) }
 
-        root.h2("Sessão")
-        exercises.forEachIndexed { i, e ->
-            val done = setsDone(e.exercise.id)
-            root.card(bottom = 6, color = if (i == index) C.accentDark else C.surface, onClick = { index = i; showWarmup = false; main.refreshTop(this) }) {
-                row(bottom = 2) {
-                    val t = text("${if (done >= e.sets) "✅" else "${i + 1}."} ${e.exercise.name}${e.superset?.let { " · bi-set $it" } ?: ""}", 14f, bold = i == index, bottom = 0)
-                    t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    text("$done/${e.sets}", 13f, C.muted, bottom = 0)
-                }
+        root.section("Sessão", top = 8)
+        root.listCard {
+            exercises.forEachIndexed { i, e ->
+                if (i > 0) hairline(62)
+                val done = setsDone(e.exercise.id)
+                val r = exerciseRow(this, e.exercise, "${i + 1}. ${e.exercise.name}", detail = setsText(e.sets, e.prescription.target) + (e.superset?.let { " · bi-set $it" } ?: ""),
+                    thumbDp = 46, titleColor = if (i == index) C.accent else C.text, trailing = {
+                        if (done >= e.sets) trailingText("✅", size = 16f) else trailingText("$done/${e.sets}", C.muted, 13f, bold = true)
+                    }) { index = i; main.refreshTop(this@WorkoutScreen) }
+                if (i == index) r.isSelected = true
             }
         }
-        if (com.fitkingia.appcore.PlanText.noteLines(w.session.notes).isNotEmpty()) root.card { dayNotes(this@WorkoutScreen, w.session.notes) }
+        if (com.fitkingia.appcore.PlanText.noteLines(w.session.notes).isNotEmpty()) root.card { dayNotes(w.session.notes) }
     }
 
     private fun exerciseCard(root: LinearLayout, pe: PlannedExercise, count: Int) {
@@ -95,69 +99,60 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
         val suggestion = fit.suggestion(pe)
         val timed = ex.timed
         val step = fit.loadStep(ex)
+        val loaded = ex.loadType != LoadType.BODYWEIGHT && ex.loadType != LoadType.BAND
         // Ao retomar um treino, continua de onde parou (última série registrada).
         if (id !in load) load[id] = logged.lastOrNull()?.loadKg ?: suggestion.suggestedLoadKg ?: fit.lastLog(id)?.workingLoad ?: fit.defaultLoad(ex)
         if (id !in reps) reps[id] = logged.lastOrNull()?.reps
             ?: if (timed) p.holdSeconds?.first ?: 30 else suggestion.repTargets.getOrNull(logged.size) ?: p.reps.last
         if (id !in rir) rir[id] = p.rir
 
-        root.label("Exercício ${index + 1} de $count · ${pe.role.label}")
-        root.h1(ex.name)
+        root.row(bottom = 8, gravity = android.view.Gravity.CENTER_VERTICAL) {
+            thumb(this, ex, 72)
+            val c = column(bottom = 0) {
+                text("EXERCÍCIO ${index + 1} DE $count · ${pe.role.label.uppercase()}", 11f, C.muted, bold = true, bottom = 2)
+                text(ex.name, 20f, bold = true, bottom = 4, maxLines = 3)
+                badge("${setsText(pe.sets, p.target)} · RIR ${p.rir} · ${Dates.mmss(pe.restSeconds)}", C.accent, bottom = 0)
+            }
+            c.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) }
+        }
         root.exerciseFigureToggle(ex, figureShown(id)) { if (!figureToggled.add(id)) figureToggled.remove(id); refresh() }
-        root.text("${pe.sets} × ${p.target} · RIR ${p.rir} · descanso ${Dates.mmss(pe.restSeconds)}", 15f, C.accent, bold = true)
         pe.superset?.let { letter ->
             val mates = WorkoutFlow.block(w.session.exercises, index).filter { it != index }.map { w.session.exercises[it].exercise.name }
             if (mates.isNotEmpty()) root.badge("Bi-set $letter · alterne com ${mates.joinToString()} · descanso no fim da volta", C.ai)
         }
-        pe.note?.let { root.muted(it) }
-        fit.lastLog(id)?.let { l ->
-            root.muted("Última vez (${Dates.short(l.date)}): " + l.sets.joinToString(" · ") { s ->
-                if (timed) "${s.reps} s" else if (s.loadKg > 0) "${Fmt.num(s.loadKg, 2)}×${s.reps}" else repetitions(s.reps)
-            }, 13f)
-        }
-        val machine = fit.exerciseNote(id)
-        val noteRow = root.row(bottom = 6) {
-            val t = text(machine?.let { "📝 $it" } ?: "📝 Anotar ajuste do aparelho (banco, pino, pegada…)", 13f, if (machine != null) C.text else C.muted, bottom = 0)
-            t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        noteRow.isClickable = true
-        noteRow.contentDescription = "Anotação do aparelho"
-        noteRow.setOnClickListener { editNote(id, ex.name, machine) }
-
-        root.card(stroke = C.rule) {
-            text("🟢 ${suggestion.message}", 14f)
-            suggestion.pattern?.let { muted(it) }
-            if (suggestion.action != ProgressionAction.START) muted(suggestion.explanation.text, 12f)
-        }
-
-        val loaded = ex.loadType != LoadType.BODYWEIGHT && ex.loadType != LoadType.BAND
-        if (pe.role == SlotRole.MAIN && loaded && !timed) {
-            root.button(if (showWarmup) "Esconder aquecimento" else "Ver aquecimento", Btn.GHOST) { showWarmup = !showWarmup; refresh() }
-            if (showWarmup) root.card {
-                label("Aquecimento específico")
-                fit.warmup(pe, load.getValue(id)).forEach { s -> kv("${if (s.loadKg > 0) Fmt.kg(s.loadKg) else "leve"} × ${s.reps}", s.note) }
-            }
-        }
-
-        if (logged.isNotEmpty()) root.card {
-            label("Séries feitas")
-            logged.forEachIndexed { i, s ->
-                row(bottom = 4) {
-                    val what = (if (timed) "${s.reps} s" else (if (s.loadKg > 0 || loaded) "${Fmt.kg(s.loadKg)} × ${s.reps}" else repetitions(s.reps))) +
-                        (s.rir?.let { " · RIR $it" } ?: "")
-                    val t = text("Série ${i + 1}: $what", 15f, bottom = 0)
-                    t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    val undo = text("✕", 18f, C.muted, bottom = 0)
-                    undo.setPadding(dp(12), dp(2), dp(4), dp(2))
-                    undo.contentDescription = "Apagar série ${i + 1}"
-                    undo.setOnClickListener { fit.undoSet(s.id); refresh() }
+        pe.note?.let { root.muted(it, 13f) }
+        // Séries: feitas (com ✕ para apagar), a atual e as que faltam.
+        val n = logged.size + 1
+        root.listCard {
+            val rows = maxOf(pe.sets, n)
+            for (k in 1..rows) {
+                if (k > 1) hairline(0)
+                val s = logged.getOrNull(k - 1)
+                when {
+                    s != null -> {
+                        val what = (if (timed) "${s.reps} s" else (if (s.loadKg > 0 || loaded) "${Fmt.kg(s.loadKg)} × ${s.reps}" else repetitions(s.reps))) +
+                            (s.rir?.let { " · RIR $it" } ?: "")
+                        listRow("Série $k: $what", null, leading = { addView(context.circle("✓", tint(C.success, 60), C.success, 30, 14f)) },
+                            trailing = { iconButton("✕", "Apagar série $k", 32, C.muted, android.graphics.Color.TRANSPARENT) { fit.undoSet(s.id); refresh() } }, padV = 6)
+                    }
+                    k == n -> listRow(if (k > pe.sets) "Série extra ($k)" else "Série $k — agora", null, titleColor = C.accent,
+                        leading = { addView(context.circle("$k", C.accent, C.onAccent, 30, 13f)) }, padV = 6)
+                    else -> listRow("Série $k", "alvo ${p.target}", titleColor = C.muted,
+                        leading = { addView(context.circle("$k", C.surface2, C.muted, 30, 13f)) }, padV = 6)
                 }
             }
         }
 
-        val n = logged.size + 1
         root.card(stroke = C.accent) {
             label(if (logged.size >= pe.sets) "Série extra ($n)" else "Série $n de ${pe.sets}")
+            text("🟢 ${suggestion.message}", 13f, bottom = 2)
+            suggestion.pattern?.let { muted(it, 12f) }
+            fit.lastLog(id)?.let { l ->
+                muted("Última vez (${Dates.short(l.date)}): " + l.sets.joinToString(" · ") { s ->
+                    if (timed) "${s.reps} s" else if (s.loadKg > 0) "${Fmt.num(s.loadKg, 2)}×${s.reps}" else repetitions(s.reps)
+                }, 12f)
+            }
+            space(4)
             if (!timed) {
                 muted(if (loaded) "Carga" else "Carga extra (colete, mochila…)", 12f)
                 val l = load.getValue(id)
@@ -167,7 +162,6 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
                     "+${Fmt.num(step, 2)}" to { load[id] = l + step; refresh() },
                     "+5" to { load[id] = l + 5; refresh() },
                 ))
-                if (ex.loadType == LoadType.BARBELL && l > fit.barKg()) muted("Anilhas: ${fit.plates(l).describe()}", 12f)
             }
             muted(if (timed) "Tempo (segundos)" else "Repetições", 12f)
             val r = reps.getValue(id)
@@ -188,7 +182,6 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
                 if (flow.rest) startRest(WorkoutFlow.restAfter(exercises, index)) else stopRest()
                 if (flow.index != index) {
                     index = flow.index
-                    showWarmup = false
                     main.toast("Agora: ${exercises[index].exercise.name}")
                     main.refreshTop(this@WorkoutScreen)
                     return@button
@@ -197,7 +190,14 @@ class WorkoutScreen(private var w: ActiveWorkout) : Screen() {
                 refresh()
             }
         }
-        root.button("ℹ️ Como fazer / por que", Btn.GHOST) { push(ExerciseScreen(null, pe)) }
+        if (pe.role == SlotRole.MAIN && loaded && !timed) root.collapsible("Aquecimento", "Séries leves antes das válidas") {
+            fit.warmup(pe, load.getValue(id)).forEach { s -> kv("${if (s.loadKg > 0) Fmt.kg(s.loadKg) else "leve"} × ${s.reps}", s.note) }
+        }
+        val machine = fit.exerciseNote(id)
+        root.menuGroup {
+            menuItem("📝", machine ?: "Anotar ajuste do aparelho", if (machine != null) "Ajuste do aparelho · toque para mudar" else "Banco, altura, pegada…", C.muted) { editNote(id, ex.name, machine) }
+            menuItem("ℹ️", "Como fazer e por quê", "Passo a passo, cuidados e a regra por trás", C.fact) { push(ExerciseScreen(null, pe)) }
+        }
     }
 
     /** Ajuste do aparelho (banco no furo 4, pino 7…): fica guardado e aparece toda vez. */

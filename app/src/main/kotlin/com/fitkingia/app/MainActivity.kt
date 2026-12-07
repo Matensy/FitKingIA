@@ -67,6 +67,7 @@ abstract class Screen {
     open fun onLeave() {}
 
     fun refresh() = main.refresh(this)
+    fun dp(v: Number): Int = main.dp(v)
     fun push(s: Screen) = main.push(s)
     fun pop() = main.pop()
 }
@@ -148,15 +149,18 @@ class MainActivity : Activity() {
         header.orientation = LinearLayout.HORIZONTAL
         header.setGravity(Gravity.CENTER_VERTICAL)
         header.setPadding(dp(8), dp(10), dp(16), dp(6))
-        backButton = TextView(this).apply {
+        backButton = PressableTextView(this).apply {
             text = "←"
+            gravity = Gravity.CENTER
             setTextColor(C.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            val r = dp(20).toFloat()
+            background = ripple(rounded(C.surface, r), r)
+            isClickable = true
             contentDescription = "Voltar"
             setOnClickListener { onBackPressed() }
         }
-        header.addView(backButton)
+        header.addView(backButton, LinearLayout.LayoutParams(dp(40), dp(40)))
         titleView = TextView(this).apply {
             setTextColor(C.text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
@@ -305,6 +309,14 @@ class MainActivity : Activity() {
         render(scrollMemory.remove(current) ?: 0, ScreenChange.POP)
     }
 
+    /** Fecha [s] e o que estiver por cima dela (ex.: escolheu na lista de troca, que abriu o catálogo). */
+    fun popPast(s: Screen) {
+        if (s !in stack || stack.size <= 1) return
+        while (stack.size > 1 && stack.last() !== s) stack.removeAt(stack.lastIndex).onLeave()
+        if (stack.size > 1) stack.removeAt(stack.lastIndex).onLeave()
+        render(scrollMemory.remove(current) ?: 0, ScreenChange.POP)
+    }
+
     /** Atualiza a tela atual sem animar a troca (só o retorno do toque e valores que mudaram). */
     fun refresh(s: Screen) {
         if (s === current) render(scroll.scrollY, ScreenChange.NONE)
@@ -329,8 +341,14 @@ class MainActivity : Activity() {
         if (animate) transitions.capture()
         val tap = Motion.captureTap(content, footer) // sempre consome o toque; só o refresh o repete
         titleView.text = s.title
-        backButton.visibility = if (stack.size > 1) View.VISIBLE else View.GONE
-        header.setPadding(if (stack.size > 1) dp(4) else dp(16), dp(10), dp(16), dp(6))
+        // Abas: título grande à esquerda; telas empilhadas: voltar redondo e título menor.
+        val big = stack.size == 1
+        backButton.visibility = if (big) View.GONE else View.VISIBLE
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 28f else 19f)
+        titleView.maxLines = 2
+        titleView.ellipsize = android.text.TextUtils.TruncateAt.END
+        titleView.setPadding(if (big) 0 else dp(12), 0, 0, 0)
+        header.setPadding(if (big) dp(18) else dp(12), dp(if (big) 16 else 10), dp(16), dp(if (big) 10 else 8))
         content.removeAllViews()
         footer.removeAllViews()
         Motion.beginRender(this, s, change)
@@ -451,16 +469,49 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Diálogo com conteúdo construído pelas mesmas funções das telas. */
+    /**
+     * Painel que sobe de baixo (bottom sheet) com conteúdo construído pelas mesmas funções das telas: alça,
+     * título e conteúdo rolável até 85% da altura. Tocar fora ou "voltar" fecha.
+     */
     fun sheet(title: String, build: LinearLayout.(close: () -> Unit) -> Unit) {
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        val r = dp(26).toFloat()
+        panel.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(C.surface)
+            setCornerRadii(floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f))
+        }
+        panel.setPadding(dp(20), dp(10), dp(20), dp(18))
+        val handle = View(this)
+        handle.background = rounded(C.stroke, dp(2).toFloat())
+        panel.addView(handle, LinearLayout.LayoutParams(dp(40), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14) })
+        panel.text(title, 20f, bold = true, bottom = 10)
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
-        box.setPadding(dp(20), dp(8), dp(20), dp(8))
-        val sv = ScrollView(this)
+        val sv = MaxHeightScroll(this, (resources.displayMetrics.heightPixels * 0.78).toInt())
         sv.addView(box)
-        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setView(sv).create()
+        panel.addView(sv)
         box.build { dialog.dismiss() }
+        dialog.setContentView(panel)
+        dialog.window?.let { w ->
+            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            w.setGravity(Gravity.BOTTOM)
+            w.setDimAmount(0.6f)
+        }
         dialog.show()
+        if (Motion.on(this)) {
+            panel.translationY = dp(420).toFloat()
+            panel.animate().translationY(0f).setDuration(300).setInterpolator(Motion.easeOut).start()
+        }
+    }
+
+    /** Rolagem com altura máxima (o painel de baixo não cobre a tela inteira). */
+    private class MaxHeightScroll(ctx: android.content.Context, private val maxPx: Int) : ScrollView(ctx) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxPx, MeasureSpec.AT_MOST))
     }
 
     /** Manda um texto para outro app (WhatsApp, e-mail…) pelo menu de compartilhar do Android. */

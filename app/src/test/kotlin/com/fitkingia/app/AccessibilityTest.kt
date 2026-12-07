@@ -84,7 +84,7 @@ class AccessibilityTest {
         if (v is ViewGroup) listOf(v) + (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else listOf(v)
 
     private fun texts() = all().filterIsInstance<TextView>().map { it.text.toString() }
-    private fun figure() = all().filterIsInstance<ExerciseFigureView>().single()
+    private fun figure() = all().filterIsInstance<ExerciseFigureView>().single { it.interactive } // as miniaturas das listas ficam de fora
 
     /** "Remover animações" do sistema (escala de duração 0), como o Android aplica aos animadores. */
     private fun setSystemAnimations(on: Boolean) {

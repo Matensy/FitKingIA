@@ -3,243 +3,35 @@ package com.fitkingia.app.screens
 import android.widget.LinearLayout
 import com.fitkingia.app.Screen
 import com.fitkingia.app.Tab
-import com.fitkingia.app.data.Graph
 import com.fitkingia.app.ui.*
 import com.fitkingia.core.explain.Explanation
-import com.fitkingia.core.knowledge.Food
 import com.fitkingia.core.knowledge.Stance
 import com.fitkingia.core.knowledge.VerificationStatus
 import com.fitkingia.core.model.*
-import com.fitkingia.core.planning.Scenario
-import com.fitkingia.core.planning.Simulation
 import com.fitkingia.core.program.pt
-import com.fitkingia.core.tools.WarmupGenerator
 import java.io.File
-
-private fun Screen.fact(id: String): Explanation =
-    fit.kb.claim(ClaimId(id)).let { Explanation.fact(it.statement, listOf(it.id)) }
-
-/** Fato clicável: abre as fontes. */
-private fun Screen.factCard(root: LinearLayout, id: String) {
-    root.card(onClick = { push(ClaimScreen(ClaimId(id))) }) { explanation(fact(id), 13f); muted("Toque para ver as fontes", 12f) }
-}
-
-/** Tela que depende do perfil (opcional): explica o porquê e leva ao questionário. */
-private fun Screen.profileInvite(root: LinearLayout, what: String) = root.card(stroke = C.accent) {
-    h3("Precisa do seu perfil")
-    muted("Para calcular $what, o app usa idade, altura, peso e rotina. O perfil é opcional e fica só neste aparelho.", 14f)
-    button("Preencher perfil", bottom = 2) { push(QuestionnaireScreen(fit.currentAnswers())) }
-}
 
 class MoreScreen : Screen() {
     override val title = "Mais"
     override val tab = Tab.MORE
 
     override fun build(root: LinearLayout) {
-        fun item(icon: String, name: String, desc: String, open: () -> Screen) =
-            root.card(bottom = 8, onClick = { push(open()) }) { text("$icon  $name", 16f, bold = true, bottom = 2); muted(desc) }
-        root.label("Treino")
-        item("📋", "Meus treinos", "Seus planos: montar, editar, colar, modelos prontos e qual está em uso") { PlansScreen() }
-        item("📥", "Receber treino ou relatório", "Cole a mensagem do personal (texto ou código)") { PastePlanScreen() }
-        item("📚", "Exercícios por grupo muscular", "Peito, costas, glúteos… com figura, para que serve e como fazer") { ExercisePickerScreen("Exercícios", null) }
-        item("📤", "Relatório para o personal", "Mande o que você fez na semana, com cargas") { SendReportScreen() }
-        item("🏋️", "Modo personal", "Alunos, planos e relatórios — sem servidor") { CoachScreen() }
-        item("⏱️", "Cronômetro de intervalos", "EMOM, Tabata, AMRAP e intervalos livres") { IntervalTimerScreen() }
-        root.label("Rotina")
-        item("🍽️", "Nutrição", "Metas de energia e proteína, registrar refeições por toque") { NutritionScreen() }
-        item("💧", "Água", "Meta diária e histórico") { WaterScreen() }
-        item("😴", "Sono", "Registro e média da semana") { SleepScreen() }
-        item("🚴", "Cardio", "Caminhada, corrida, bike… e minutos da semana") { CardioScreen() }
-        item("🧘", "Mobilidade", "Registrar sessões por região") { MobilityScreen() }
-        item("🔔", "Lembretes", "Água, treino do dia e sequência, no seu horário") { NotificationsScreen() }
-        root.label("Ferramentas")
-        item("🧮", "Anilhas, 1RM e aquecimento", "Calculadoras rápidas") { ToolsScreen() }
-        root.label("Conhecimento")
-        item("💊", "Suplementos", "Informação baseada em evidência (não é prescrição)") { SupplementsScreen() }
-        item("🔬", "Evidências", "Fontes, afirmações e regras usadas pelo motor") { EvidenceScreen() }
-        root.label("Você")
-        item("👤", "Perfil e dados", "Perfil (opcional), triagem, dores, exportar e apagar dados") { ProfileScreen() }
-        item("💾", "Importar, exportar e cópia de segurança", "CSV de outros apps, histórico em planilha, backup e restauração") { DataScreen() }
-        item("ℹ️", "Sobre o FitKingIA", "Como funciona, avisos e privacidade") { AboutScreen() }
-    }
-}
-
-class NutritionScreen : Screen() {
-    override val title = "Nutrição"
-    private var meal = "Almoço"
-    private var food: Food? = null
-
-    override fun build(root: LinearLayout) {
-        val n = fit.nutrition() ?: run { profileInvite(root, "as metas de energia e proteína"); return }
-        val t = n.targets
-        root.card {
-            label("Meta estimada · ${t.energyGoal.label}")
-            kv("Energia", "${Fmt.int(n.kcal.toInt())} / ${Fmt.int(t.targetKcal)} kcal")
-            bar(n.kcal / t.targetKcal, if (n.kcal > t.targetKcal * 1.05) C.warning else C.accent)
-            kv("Proteína", "${Fmt.num(n.proteinG, 0)} g (meta ${t.proteinG.first}–${t.proteinG.last} g)")
-            bar(n.proteinG / t.proteinTargetG, C.success)
-            kv("Carboidratos · Gorduras · Fibras", "${Fmt.num(n.carbsG, 0)} · ${Fmt.num(n.fatG, 0)} · ${Fmt.num(n.fiberG, 0)} g")
+        root.menuGroup("Treino") {
+            menuItem("📋", "Meus treinos", "Planos salvos e qual está em uso") { push(PlansScreen()) }
+            menuItem("📥", "Receber treino", "Colar a ficha ou o código do personal", C.fact) { push(PastePlanScreen()) }
+            menuItem("📚", "Exercícios", "Por grupo muscular, com figura e como fazer", C.success) { push(ExercisePickerScreen("Exercícios", null)) }
+            menuItem("🔔", "Lembretes", "Treino do dia e sequência", C.warning) { push(NotificationsScreen()) }
+            menuItem("🏋️", "Modo personal", "Alunos e planos, sem servidor", C.ai) { push(CoachScreen()) }
         }
-        root.h2("Adicionar")
-        root.chips(listOf("Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia").map { it to it }, { it == meal }, small = true) { meal = it; refresh() }
-        root.chips(fit.kb.foods.map { it to it.name.substringBefore(",") }, { it == food }) { food = it; refresh() }
-        food?.let { f ->
-            root.card(stroke = C.accent) {
-                h3(f.name)
-                muted("1 porção = ${f.servingLabel} (${Fmt.num(f.defaultServingG, 0)} g) · ${Fmt.num(f.kcal * f.defaultServingG / 100, 0)} kcal")
-                label("Quantas porções?")
-                chips(listOf(0.5 to "½", 1.0 to "1", 1.5 to "1½", 2.0 to "2", 3.0 to "3"), { false }) { portions ->
-                    fit.logFood(f, portions, meal)
-                    main.toast("${f.name.substringBefore(",")} adicionado")
-                    food = null
-                    refresh()
-                }
-            }
+        root.menuGroup("Você") {
+            menuItem("👤", "Perfil e dados", "Perfil (opcional), dores, apagar dados") { push(ProfileScreen()) }
+            menuItem("💾", "Backup e importação", "Cópia de segurança e CSV de outros apps", C.fact) { push(DataScreen()) }
         }
-        if (n.meals.isNotEmpty()) {
-            root.h2("Hoje")
-            n.meals.forEach { m ->
-                root.card(bottom = 6) {
-                    row(bottom = 0) {
-                        val names = m.items.joinToString { i -> (fit.kb.foods.firstOrNull { it.id == i.foodId }?.name?.substringBefore(",") ?: i.foodId.value) + " ${Fmt.num(i.grams, 0)} g" }
-                        val tv = text("${m.label ?: ""} · ${Dates.time(m.at)}\n$names · ${Fmt.num(m.items.sumOf { it.kcal }, 0)} kcal", 14f, bottom = 0)
-                        tv.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        text("✕", 18f, C.muted, bottom = 0).setOnClickListener { fit.deleteMeal(m.id); refresh() }
-                    }
-                }
-            }
+        root.menuGroup("Saiba mais") {
+            menuItem("💊", "Suplementos", "Informação com evidência, não prescrição", C.success) { push(SupplementsScreen()) }
+            menuItem("🔬", "Evidências", "Fontes e regras usadas pelo app", C.fact) { push(EvidenceScreen()) }
+            menuItem("ℹ️", "Sobre o FitKingIA", null, C.muted) { push(AboutScreen()) }
         }
-        root.h2("Por que estes números?")
-        root.card { t.explanations.forEach { explanation(it, 13f) } }
-        factCard(root, "dietary_guidelines_br")
-        root.muted("Valores por 100 g da Tabela TACO (UNICAMP). Porções são estimativas. O banco de alimentos ainda é pequeno e cresce com valores verificados.", 12f)
-    }
-}
-
-class WaterScreen : Screen() {
-    override val title = "Água"
-
-    override fun build(root: LinearLayout) {
-        val w = fit.water() ?: run { profileInvite(root, "a meta de água (pelo seu peso)"); return }
-        root.text("${Fmt.int(w.progress.consumedMl)} / ${Fmt.int(w.target.totalMl)} ml", 26f, bold = true)
-        root.bar(w.progress.pct / 100.0, if (w.progress.pct >= 100) C.success else C.fact, height = 12, bottom = 12)
-        root.buttonRow(
-            Triple("+250", Btn.SECONDARY) { fit.addWater(250); refresh() },
-            Triple("+500", Btn.SECONDARY) { fit.addWater(500); refresh() },
-            Triple("+750", Btn.SECONDARY) { fit.addWater(750); refresh() },
-            Triple("Desfazer", Btn.GHOST) { fit.undoWater(); refresh() },
-        )
-        root.h2("Últimos 7 dias")
-        root.add(BarChart(root.context, w.last7.map { Dates.dayShort(it.first) }, w.last7.map { it.second.toDouble() }, w.target.totalMl.toDouble()), bottom = 12)
-        root.h2("Sua meta")
-        root.card { explanation(w.target.explanation, 13f) }
-        root.label("Quanto você sua treinando?")
-        root.chips(SweatLevel.values().map { it to it.label }, { it == fit.sweat() }, small = true) { fit.setHydrationPrefs(it, fit.hotClimate()); refresh() }
-        root.label("Treina em lugar quente?")
-        root.chips(listOf(false to "Não", true to "Sim"), { it == fit.hotClimate() }, small = true) { fit.setHydrationPrefs(fit.sweat(), it); refresh() }
-        factCard(root, "sweat_variability")
-        factCard(root, "water_adequate_intake")
-    }
-}
-
-class SleepScreen : Screen() {
-    override val title = "Sono"
-    private var hours: Double? = null
-
-    override fun build(root: LinearLayout) {
-        val logs = fit.sleep()
-        val week = logs.take(7)
-        if (week.isNotEmpty()) root.card {
-            kv("Média (${week.size} noites)", "${Fmt.num(week.map { it.hours }.average())} h")
-            kv("Noites com 7 h ou mais", "${week.count { it.hours >= 7 }} de ${week.size}")
-        }
-        root.h2("Noite passada")
-        root.chips(HOURS.map { it to hoursLabel(it) }, { it == hours }, small = true) { hours = it; refresh() }
-        hours?.let { h ->
-            root.label("Qualidade")
-            root.chips(QUALITY.mapIndexed { i, q -> (i + 1) to q }, { false }) { q -> fit.logSleep(h, q); hours = null; main.toast("Sono registrado"); refresh() }
-        }
-        if (logs.isNotEmpty()) {
-            root.h2("Histórico")
-            root.card { logs.take(14).forEach { kv(Dates.short(it.nightOf), "${Fmt.num(it.hours)} h · ${QUALITY[it.quality - 1]}") } }
-        }
-        factCard(root, "sleep_duration")
-    }
-
-    companion object {
-        val HOURS = listOf(4.0, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 10.0)
-        val QUALITY = listOf("Péssima", "Ruim", "Regular", "Boa", "Ótima")
-        fun hoursLabel(h: Double) = if (h <= 4.0) "≤4 h" else if (h >= 10.0) "10+ h" else "${Fmt.num(h)} h"
-    }
-}
-
-/** Cardio: minutos da semana e registro. [kind0]/[minutes0] vêm da observação do dia ("Cardio 20 min esteira"). */
-class CardioScreen(kind0: String? = null, minutes0: Int? = null) : Screen() {
-    override val title = "Cardio"
-    private var kind: String? = kind0?.takeIf { it in KINDS }
-    private var minutes: Int? = minutes0
-
-    override fun build(root: LinearLayout) {
-        val all = fit.cardio()
-        val ws = fit.weekStart()
-        val weekMin = all.filter { !it.at.toLocalDate().isBefore(ws) }.sumOf { it.minutes }.toInt()
-        root.card {
-            kv("Minutos nesta semana", "$weekMin min")
-            bar(weekMin / 150.0, C.success)
-            muted("Referência da OMS: 150–300 min/semana de atividade moderada.")
-        }
-        root.h2("Registrar")
-        root.label("Atividade")
-        root.chips(KINDS.map { it to it }, { it == kind }) { kind = it; refresh() }
-        root.label("Duração")
-        root.chips((listOf(10, 15, 20, 30, 45, 60, 90) + listOfNotNull(minutes)).distinct().sorted().map { it to "$it min" }, { it == minutes }, small = true) { minutes = it; refresh() }
-        if (kind != null && minutes != null) {
-            root.label("Intensidade")
-            root.chips(listOf(3 to "Leve", 5 to "Moderada", 7 to "Forte", 9 to "Muito forte"), { false }) { rpe ->
-                fit.logCardio(kind!!, minutes!!, rpe); kind = null; minutes = null; main.toast("Cardio registrado"); refresh()
-            }
-        }
-        if (all.isNotEmpty()) {
-            root.h2("Histórico")
-            all.take(15).forEach { c ->
-                root.card(bottom = 6) {
-                    row(bottom = 0) {
-                        val t = text("${Dates.short(c.at.toLocalDate())} · ${c.kind} · ${c.minutes.toInt()} min${c.rpe?.let { " · esforço $it/10" } ?: ""}", 14f, bottom = 0)
-                        t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        text("✕", 18f, C.muted, bottom = 0).setOnClickListener { fit.deleteCardio(c.id); refresh() }
-                    }
-                }
-            }
-        }
-        factCard(root, "who_activity")
-    }
-
-    companion object {
-        val KINDS = listOf("Caminhada", "Corrida", "Bicicleta", "Natação", "Elíptico", "Corda", "Escada", "Esporte", "Outro")
-    }
-}
-
-class MobilityScreen : Screen() {
-    override val title = "Mobilidade"
-    private var region: String? = null
-
-    override fun build(root: LinearLayout) {
-        root.muted("Registre o que fez. Movimentos lentos e confortáveis, sem dor. Dor articular persistente merece avaliação profissional.", 14f)
-        root.label("Região")
-        root.chips(REGIONS.map { it to it }, { it == region }) { region = it; refresh() }
-        region?.let { r ->
-            root.label("Duração")
-            root.chips(listOf(5, 10, 15, 20, 30).map { it to "$it min" }, { false }) { m -> fit.logMobility(r, m); region = null; main.toast("Mobilidade registrada"); refresh() }
-        }
-        val logs = fit.mobility()
-        if (logs.isNotEmpty()) {
-            root.h2("Histórico")
-            root.card { logs.take(15).forEach { kv(Dates.short(it.at.toLocalDate()), "${it.region} · ${it.minutes.toInt()} min") } }
-        }
-    }
-
-    companion object {
-        val REGIONS = listOf("Quadril", "Ombros", "Tornozelos", "Coluna torácica", "Posterior de coxa", "Punhos", "Corpo todo")
     }
 }
 
@@ -345,52 +137,6 @@ class ClaimScreen(private val id: ClaimId) : Screen() {
     }
 }
 
-class ToolsScreen : Screen() {
-    override val title = "Ferramentas"
-    private var target = 60.0
-    private var bar = 20.0
-    private var load = 60.0
-    private var reps = 8
-    private var rir = 2
-
-    override fun build(root: LinearLayout) {
-        root.h2("Calculadora de anilhas", top = 0)
-        root.card {
-            stepper(Fmt.num(target, 2), "kg", steps = listOf(
-                "−10" to { target = (target - 10).coerceAtLeast(0.0); refresh() }, "−2,5" to { target = (target - 2.5).coerceAtLeast(0.0); refresh() },
-                "+2,5" to { target += 2.5; refresh() }, "+10" to { target += 10; refresh() },
-            ))
-            label("Barra")
-            chips(listOf(20.0 to "20 kg", 15.0 to "15 kg", 10.0 to "10 kg"), { it == bar }, small = true) { bar = it; fit.setBarKg(it); refresh() }
-            body(fit.plates(target, bar).describe())
-        }
-        root.h2("1RM estimado")
-        root.card {
-            label("Carga")
-            stepper(Fmt.num(load, 2), "kg", steps = listOf(
-                "−5" to { load = (load - 5).coerceAtLeast(0.0); refresh() }, "−1" to { load = (load - 1).coerceAtLeast(0.0); refresh() },
-                "+1" to { load += 1; refresh() }, "+5" to { load += 5; refresh() },
-            ))
-            label("Repetições")
-            stepper(reps.toString(), repetitionsUnit(reps), steps = listOf("−1" to { reps = (reps - 1).coerceAtLeast(1); refresh() }, "+1" to { reps = (reps + 1).coerceAtMost(30); refresh() }))
-            label("Repetições sobrando (RIR)")
-            chips((0..5).map { it to it.toString() }, { it == rir }, small = true) { rir = it; refresh() }
-            if (load > 0) {
-                val e = e1rmLine(load, reps, rir)
-                kv("Epley", Fmt.kg(e.epley)); kv("Brzycki", Fmt.kg(e.brzycki)); kv("Média", Fmt.kg(e.average), C.accent)
-                e.note?.let { muted(it) }
-            }
-            explanation(fact("e1rm_equations"), 12f)
-        }
-        root.h2("Aquecimento para a carga de trabalho")
-        root.card {
-            muted("Usa a carga do 1RM acima como carga de trabalho (barra).", 12f)
-            val ex = fit.kb.exercises.first { it.loadType == LoadType.BARBELL }
-            WarmupGenerator.forWorkingLoad(ex, load, bar).forEach { s -> kv("${if (s.loadKg > 0) Fmt.kg(s.loadKg) else "leve"} × ${s.reps}", s.note) }
-        }
-    }
-}
-
 class ProfileScreen : Screen() {
     override val title = "Perfil e dados"
 
@@ -399,7 +145,7 @@ class ProfileScreen : Screen() {
         val kb = fit.kb
         if (p == null) root.card(stroke = C.accent) {
             h3("Perfil (opcional)")
-            muted("O app segue o seu treino sem perfil. Preenchendo, ele faz a triagem de segurança e calcula as metas de água, energia e proteína.", 14f)
+            muted("O app segue o seu treino sem perfil. Preenchendo, ele faz a triagem de segurança e adapta os avisos a você.", 14f)
             button("Preencher perfil", bottom = 2) { push(QuestionnaireScreen(fit.currentAnswers())) }
         } else root.card {
             kv("Idade", "${p.age} anos"); kv("Altura", "${p.heightCm.toInt()} cm"); kv("Peso", "${Fmt.num(p.weightKg)} kg")
@@ -441,6 +187,7 @@ class ProfileScreen : Screen() {
         root.button("Apagar todos os meus dados", Btn.DANGER) {
             main.confirm("Apagar tudo?", "Perfil, treinos, medidas, fotos e registros serão apagados deste aparelho. Não dá para desfazer.", "Apagar tudo", danger = true) {
                 fit.photos().forEach { File(it.uri).delete() }
+                fit.exercisePhotos().values.forEach { com.fitkingia.app.figure.ExercisePhotos.forget(it); File(it).delete() }
                 fit.deleteEverything()
                 main.toast("Dados apagados")
                 main.setRoot(StartScreen())

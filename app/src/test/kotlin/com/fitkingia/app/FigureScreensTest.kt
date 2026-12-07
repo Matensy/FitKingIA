@@ -85,7 +85,7 @@ class FigureScreensTest {
     private fun all(v: View = activity.window.decorView): List<View> =
         if (v is ViewGroup) listOf(v) + (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else listOf(v)
 
-    private fun figures() = all().filterIsInstance<ExerciseFigureView>()
+    private fun figures() = all().filterIsInstance<ExerciseFigureView>().filter { it.interactive } // sem as miniaturas das listas
     private fun texts() = all().filterIsInstance<TextView>().map { it.text.toString() }
 
     private fun tap(label: String) {

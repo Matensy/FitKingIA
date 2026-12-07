@@ -69,15 +69,15 @@ class DayScreen(
                     muted("Um treino fora do planejado foi registrado neste dia.")
                 } else {
                     h2("😴 Descanso", top = 0)
-                    muted("Nenhum treino de força planejado. Caminhada leve ou mobilidade ajudam a recuperar.")
+                    muted("Nenhum treino planejado. Recuperar também faz parte do treino.")
                 }
             }
         } else {
             root.card(stroke = statusColor(d.status).takeIf { d.status != DayStatus.PLANNED && d.status != DayStatus.REST }) {
                 label(if (date == today) "Treino de hoje" else "Treino")
-                h2(s.name, top = 0)
+                text(s.name, 22f, bold = true, bottom = 4)
                 muted(listOfNotNull("~${s.estimatedMinutes} min", "${s.exercises.size} exercícios", s.budgetMinutes?.let { "tempo do dia $it min" }).joinToString(" · "))
-                dayNotes(this@DayScreen, s.notes)
+                dayNotes(s.notes)
                 if (d.status == DayStatus.MISSED_RESOLVED) {
                     val copy = movedTo?.let { m ->
                         "remarcado para ${relative(m.date, today) ?: m.day.pt()}" + when (m.status) {
@@ -156,23 +156,13 @@ class DayScreen(
         }
 
         if (s != null && s.exercises.isNotEmpty()) {
-            root.h2(if (d.workouts.isEmpty()) "Exercícios" else "Treino planejado")
-            root.card {
+            root.section(if (d.workouts.isEmpty()) "Exercícios" else "Treino planejado", top = 6)
+            root.listCard {
                 s.exercises.forEachIndexed { i, e ->
-                    if (i > 0) divider()
-                    val p = e.prescription
-                    val line = row(bottom = 4) {
-                        val col = column(bottom = 0) {
-                            text("${i + 1}. ${e.exercise.name}", 15f, bold = true, bottom = 2)
-                            muted("${e.sets} × ${p.target} · RIR ${p.rir} · descanso ${Fmt.num(e.restSeconds / 60.0)} min" + if (e.role.name == "MAIN") " · principal" else "")
-                        }
-                        col.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        text("›", 22f, C.muted, bottom = 0)
-                    }
-                    line.isClickable = true
-                    line.contentDescription = e.exercise.name
-                    line.background = ripple(rounded(C.surface, dp(8).toFloat()), dp(8).toFloat())
-                    line.setOnClickListener { push(ExerciseScreen(s, e)) }
+                    if (i > 0) hairline(70)
+                    exerciseRow(this, e.exercise, "${i + 1}. ${e.exercise.name}",
+                        detail = listOfNotNull(setsText(e.sets, e.prescription.target), "descanso ${Dates.mmss(e.restSeconds)}", e.superset?.let { "bi-set $it" }).joinToString(" · "),
+                        trailing = { trailingText("›", C.muted, 22f) }) { push(ExerciseScreen(s, e)) }
                 }
             }
         }
@@ -290,7 +280,7 @@ fun Screen.undoAction(r: ReorderResult, update: (ReorderResult?) -> Unit): (() -
 }
 
 /** Card com o resultado de uma reorganização: o que mudou e os avisos (🟢 regras do sistema). Nada é bloqueado. */
-fun LinearLayout.reorderNotice(r: ReorderResult, onUndo: (() -> Unit)? = null, onDismiss: () -> Unit) =
+fun LinearLayout.reorderNotice(r: ReorderResult, onUndo: (() -> Unit)? = null, onWhy: (() -> Unit)? = null, onDismiss: () -> Unit) =
     card(stroke = if (r.warnings.isEmpty()) C.success else C.warning) {
         h3("🔄 Semana reorganizada")
         r.moves.forEach { text("•  $it", 14f, bottom = 4) }
@@ -299,6 +289,12 @@ fun LinearLayout.reorderNotice(r: ReorderResult, onUndo: (() -> Unit)? = null, o
             label("Atenção")
             r.warnings.forEach { explanation(it, 13f) }
             muted("Você decide: dá para trocar de novo quando quiser.", 12f)
+        }
+        if (onWhy != null) {
+            val link = text("🔬 Por que hoje? ›", 14f, C.accent, bold = true, bottom = 2)
+            link.setPadding(0, dp(6), 0, dp(6))
+            link.isClickable = true
+            link.setOnClickListener { Motion.noteTap(it); onWhy() }
         }
         space(4)
         val actions = ArrayList<Triple<String, Btn, () -> Unit>>()

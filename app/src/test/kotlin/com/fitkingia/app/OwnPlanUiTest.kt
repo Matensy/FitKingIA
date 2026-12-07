@@ -174,7 +174,11 @@ class OwnPlanUiTest {
         assertShows("→ ${first.text}")
         tap("Revisar no editor")
         assertTrue(activity.current is PlanEditorScreen)
+        // O dia mostra o nome da ficha e, embaixo, o exercício do app escolhido.
+        tap("TREINO A")
+        assertTrue(activity.current is PlanDayScreen)
         assertShows(first.text.toString())
+        activity.onBackPressed(); idle()
         tap("Salvar e usar este plano")
         val p = activity.fit.program()!!
         assertEquals(1, p.program.sessions.size)
@@ -187,18 +191,26 @@ class OwnPlanUiTest {
         val before = activity.fit.planDraft()!!
         val d0 = before.days[0]
         activity.push(PlanEditorScreen(activity.fit.planDraft()!!)); idle()
-        tap("Reordenar dias e exercícios")
-        fun byDescription(d: String): View = allViews().firstOrNull { it.contentDescription?.toString() == d && it.isClickable }
-            ?: throw AssertionError("'$d' não está na tela")
-        byDescription("Descer dia ${d0.name}").performClick(); idle()
+        assertShows("Segure e arraste")
+        // Arrasta o primeiro dia pela alça ≡ até depois do segundo.
+        drag(d0.name, 1)
+        assertEquals(d0.name, texts().map { it.text.toString() }.filter { it == d0.name || it == before.days[1].name }.last())
+        // No dia, o leitor de tela também move: "Mover … para cima".
+        tap(d0.name)
+        assertTrue(activity.current is PlanDayScreen)
         val second = activity.fit.kb.exercise(d0.items[1].exerciseId).name
-        byDescription("Subir $second").performClick(); idle()
-        tap("Pronto")
+        val item = generateSequence(allViews().first { it.contentDescription?.toString() == "Arrastar $second" }) { it.parent as? View }
+            .first { it.parent is com.fitkingia.app.ui.DragList }
+        val up = item.createAccessibilityNodeInfo().actionList.first { it.label?.toString() == "Mover $second para cima" }
+        assertTrue(item.performAccessibilityAction(up.id, null)); idle()
         // Nome da ficha: o exercício do app troca, o nome continua.
         tap(second)
         assertTrue(activity.current is PlanItemScreen)
         type("Como está na sua ficha", "Supino do meu jeito")
         tap("Pronto")
+        assertTrue(activity.current is PlanDayScreen)
+        activity.onBackPressed(); idle()
+        assertTrue(activity.current is PlanEditorScreen)
         tap("Salvar alterações")
         val after = activity.fit.planDraft()!!
         assertEquals(before.days[1].name, after.days[0].name)
@@ -207,6 +219,25 @@ class OwnPlanUiTest {
         assertEquals(d0.items[0].exerciseId, after.days[1].items[1].exerciseId)
         assertEquals("Supino do meu jeito", after.days[1].items[0].label)
         assertTrue(activity.fit.program()!!.program.sessions.flatMap { it.exercises }.any { it.exercise.name == "Supino do meu jeito" })
+    }
+
+    /** Arrasta o item [name] pela alça ≡ (toque, movimento, soltar) até a posição [to] da lista. */
+    private fun drag(name: String, to: Int) {
+        val handle = allViews().first { it.contentDescription?.toString() == "Arrastar $name" }
+        val item = generateSequence(handle) { it.parent as? View }.first { it.parent is com.fitkingia.app.ui.DragList }
+        val list = item.parent as com.fitkingia.app.ui.DragList
+        val target = list.getChildAt(to)
+        val dy = (target.top + target.height / 2f) - (item.top + item.height / 2f) + if (to > list.indexOfChild(item)) 2f else -2f
+        val loc = IntArray(2)
+        (generateSequence(list as View) { it.parent as? View }.first { it is android.widget.ScrollView }).getLocationOnScreen(loc)
+        val y0 = loc[1] + 200f
+        fun ev(action: Int, y: Float) = android.view.MotionEvent.obtain(0, 0, action, 10f, y, 0).also { handle.dispatchTouchEvent(it); it.recycle() }
+        ev(android.view.MotionEvent.ACTION_DOWN, y0)
+        assertTrue("começou a arrastar", list.dragging)
+        ev(android.view.MotionEvent.ACTION_MOVE, y0 + dy / 2)
+        ev(android.view.MotionEvent.ACTION_MOVE, y0 + dy)
+        ev(android.view.MotionEvent.ACTION_UP, y0 + dy)
+        idle()
     }
 
     private fun allViews(v: View = activity.window.decorView): List<View> =
@@ -251,14 +282,10 @@ class OwnPlanUiTest {
         assertEquals(2, activity.fit.plans().size)
     }
 
-    @Test fun `aluno manda relatorio e o personal guarda`() {
+    @Test fun `personal recebe relatorio por codigo e guarda no aluno`() {
         withUpperLowerPlan()
-        activity.setRoot(SendReportScreen()); idle()
-        tap("Enviar ao personal")
-        assertEquals("Escreva seu nome para o personal saber de quem é", ShadowToast.getTextOfLatestToast())
-        type("Seu nome", "Caio")
-        tap("Enviar ao personal")
-        val msg = sharedText()
+        val from = now.toLocalDate().minusDays(6)
+        val msg = activity.fit.studentReportMessage(activity.fit.studentReport(from, now.toLocalDate(), "Caio"))
         assertTrue(msg, msg.contains("FK1R:"))
         activity.setRoot(HomeScreen())
         activity.push(PastePlanScreen(msg)); idle()
@@ -332,20 +359,5 @@ class OwnPlanUiTest {
         tap("Importar treinos")
         assertEquals("1 treino(s) e 2 série(s) importados", ShadowToast.getTextOfLatestToast())
         assertEquals(1, activity.fit.loggedExercises().size)
-    }
-
-    @Test fun `cronometro tabata comeca pausa e para`() {
-        withUpperLowerPlan()
-        activity.push(IntervalTimerScreen()); idle()
-        tap("Tabata")
-        assertShows("Total: 4:00") // 8 × 20 s + 7 pausas de 10 s + 10 s de preparo
-        tap("Começar")
-        assertTrue(activity.current!!.keepScreenOn)
-        assertShows("Prepare")
-        tap("Pausar")
-        assertShows("pausado")
-        tap("Parar")
-        assertFalse(activity.current!!.keepScreenOn)
-        assertShows("Rodadas")
     }
 }

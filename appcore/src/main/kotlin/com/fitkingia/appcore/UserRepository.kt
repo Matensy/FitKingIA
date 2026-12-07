@@ -230,6 +230,12 @@ class UserRepository(private val db: SqlDatabase, private val kb: KnowledgeBase)
 
     fun pref(key: String): String? = db.single("SELECT value FROM user_preferences WHERE user_id=$USER AND key=?", listOf(key)) { it.str("value") }
 
+    /** Preferências cuja chave começa com [prefix] (sem LIKE: "_" nos ids seria curinga). */
+    fun prefsWithPrefix(prefix: String): Map<String, String> =
+        db.query("SELECT key, value FROM user_preferences WHERE user_id=$USER AND substr(key, 1, ?) = ?", listOf(prefix.length, prefix)) {
+            it.str("key") to it.str("value")
+        }.toMap()
+
     fun setPref(key: String, value: String?) {
         db.execute("DELETE FROM user_preferences WHERE user_id=$USER AND key=?", listOf(key))
         if (value != null) db.execute("INSERT INTO user_preferences(user_id, key, value) VALUES ($USER, ?, ?)", listOf(key, value))

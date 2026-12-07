@@ -125,7 +125,7 @@ class ScreenshotTest {
         a.setRoot(HomeScreen()); shot("05_hoje")
         // Convite dos lembretes (fica na Hoje até a pessoa responder): rola até o cartão.
         val homeScroll = views(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
-        val invite = views(a.window.decorView).filterIsInstance<android.widget.TextView>().first { it.text.toString().startsWith("🔔 Quer lembretes") }
+        val invite = views(a.window.decorView).filterIsInstance<android.widget.TextView>().first { it.text.toString().startsWith("🔔 Quer um lembrete") }
         val inviteRect = android.graphics.Rect().also { invite.getDrawingRect(it) }
         homeScroll.offsetDescendantRectToMyCoords(invite, inviteRect)
         homeScroll.scrollTo(0, inviteRect.top - 600); shot("05b_hoje_convite_lembretes")
@@ -149,11 +149,8 @@ class ScreenshotTest {
         fit.logBody(83.0, 93.0)
         a.switchTab(Tab.PROGRESS); shot("08_progresso")
         a.switchTab(Tab.MORE); shot("09_mais")
-        a.push(NutritionScreen()); shot("10_nutricao")
         a.push(ExerciseScreen(t.session, pe)); shot("11_exercicio")
         a.push(WhyScreen(fit.why.forExercise(fit.program()!!.program, pe.exercise.id))); shot("12_por_que")
-        a.setRoot(WaterScreen()); shot("13_agua")
-        a.setRoot(ToolsScreen()); shot("14_ferramentas")
         a.setRoot(ProfileScreen()); shot("15_perfil")
 
         // Semana: qualquer dia abre a tela do dia (perdido, feito, futuro) e dá para trocar a ordem.
@@ -166,13 +163,13 @@ class ScreenshotTest {
         a.switchTab(Tab.WEEK)
         a.push(DayScreen(days.first { it.day == DayOfWeek.TUESDAY }.date)); shot("19b_perdido_fazer_hoje")
         a.setRoot(HomeScreen())
-        click(a.window.decorView, "Trocar o treino de hoje"); shotDialog("20_trocar_hoje_sheet")
+        click(a.window.decorView, "Trocar treino"); shotDialog("20_trocar_hoje_sheet")
         click(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "Trocar →"); shot("21_hoje_trocado")
         now = LocalDateTime.of(2026, 10, 3, 9, 0) // sábado, descanso
         a.setRoot(HomeScreen()); shot("22_descanso_fazer_hoje")
-        // Lembretes: água a cada 2 h e treino às 18h ligados, motivação desligada (permissão já concedida).
+        // Lembretes: treino às 18h ligado, motivação desligada (permissão já concedida).
         shadowOf(a.application).grantPermissions(com.fitkingia.app.notify.Notifier.PERMISSION)
-        com.fitkingia.appcore.Reminders.save(fit, com.fitkingia.appcore.ReminderSettings(waterEnabled = true, workoutEnabled = true))
+        com.fitkingia.appcore.Reminders.save(fit, com.fitkingia.appcore.ReminderSettings(workoutEnabled = true))
         a.setRoot(NotificationsScreen()); shot("33_lembretes")
         fun scrollView(v: View): android.widget.ScrollView? = v as? android.widget.ScrollView
             ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).asSequence().mapNotNull { scrollView(g.getChildAt(it)) }.firstOrNull() }
@@ -193,13 +190,14 @@ class ScreenshotTest {
         val draft = com.fitkingia.appcore.PlanTemplates.draft(ul, fit.kb)
         a.push(PlanEditorScreen(draft)); shot("63_editor")
         a.push(PlanItemScreen(draft, 0, 4) {}); shot("64_exercicio_do_plano")
-        a.pop(); click(a.window.decorView, "Reordenar dias e exercícios"); shot("63b_editor_reordenar")
+        a.pop(); a.push(PlanDayScreen(draft, 0) {}); shot("63b_editor_dia")
+        a.push(ReplaceExerciseScreen(fit.kb.exercise(draft.days[0].items[1].exerciseId), "Trocar ${fit.kb.exercise(draft.days[0].items[1].exerciseId).name}") {}); shot("63c_trocar_recomendados")
         a.setRoot(StartScreen()); shot("59_comeco_sem_questionario")
         // O treino do usuário, colado como veio do WhatsApp: nomes exatos, cardio do dia e palpites marcados.
         val userPlan = listOf("../appcore", "appcore").map { java.io.File(it, "src/test/resources/planos/treino-usuario.txt") }.first { it.exists() }.readText()
         a.setRoot(PastePlanScreen(userPlan)); shot("65_colar_texto")
         click(a.window.decorView, "Agachamento Búlgaro na máquina"); shot("65b_conferir_palpite")
-        a.setRoot(ExercisePickerScreen("Adicionar a Treino A") {}); shot("66_escolher_exercicio")
+        a.setRoot(ExercisePickerScreen("Adicionar a Treino A", null, onPickMany = {})); shot("66_escolher_exercicio")
         click(a.window.decorView, "COSTAS"); shot("66b_grupo_costas")
         a.push(ExerciseInfoScreen(fit.kb.exercises.first { it.id.value == "lat_pulldown" || it.pattern.value == "vertical_pull" }) {}); shot("66c_para_que_serve")
         fit.activeWorkout()?.let { fit.discardWorkout(it.id) }
@@ -219,19 +217,15 @@ class ScreenshotTest {
         fit.setCoachName("Prof. Ana")
         a.setRoot(CoachScreen()); shot("70_personal")
         a.push(StudentScreen(sid)); shot("71_aluno")
-        a.setRoot(SendReportScreen()); shot("72_relatorio_para_personal")
         a.setRoot(MonthReportScreen(java.time.YearMonth.of(2026, 10))); shot("73_relatorio_do_mes")
         a.setRoot(DataScreen()); shot("74_importar_exportar")
-        a.setRoot(IntervalTimerScreen()); shot("75_cronometro")
-        click(a.window.decorView, "Começar"); shot("75b_cronometro_rodando", settleMs = 12_500)
-        click(a.window.decorView, "Parar")
         // 0.4.0: o treino colado em uso — nomes da ficha e o cardio do dia na Hoje.
         fit.activeWorkout()?.let { fit.discardWorkout(it.id) }
         fit.savePlan(fit.parsePlanText(userPlan, "Treino da academia").draft.also { it.source = com.fitkingia.appcore.PlanSource.IMPORTED })
         now = LocalDateTime.of(2026, 10, 12, 9, 0) // segunda
         fit.dismissLastWeekMissed()
         a.setRoot(HomeScreen()); shot("76_hoje_treino_colado")
-        // Rola até o fim do cartão do treino: cardio do dia e "Registrar cardio".
+        // Rola até as observações do dia (cardio, recados), como vieram na ficha.
         val notes = views(a.window.decorView).filterIsInstance<android.widget.TextView>().first { it.text.toString() == "TAMBÉM NESTE DIA" }
         val notesRect = android.graphics.Rect().also { notes.getDrawingRect(it) }
         val sv = views(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()

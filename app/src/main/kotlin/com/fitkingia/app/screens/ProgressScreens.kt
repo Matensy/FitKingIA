@@ -16,37 +16,41 @@ import com.fitkingia.core.progression.PerformanceTrend
 import com.fitkingia.core.progression.TrendDirection
 import java.io.File
 
-/** Progresso: consistência, volume da semana, recordes, tendências, corpo e fotos. */
+/** Progresso: números da semana no topo e três abas (treinos, força, corpo) para não empilhar tudo numa tela só. */
 class ProgressScreen : Screen() {
     override val title = "Progresso"
     override val tab = Tab.PROGRESS
+    private var view = 0
+    override val page get() = view
 
     override fun build(root: LinearLayout) {
         val c = fit.consistency()
-        root.card {
-            label("Consistência")
-            kv("Esta semana", "${c.weekDone} de ${c.weekPlanned} treinos")
-            kv("Últimas 4 semanas", c.last4WeeksPct?.let { "$it%" } ?: "— (programa novo)")
-            kv("🔥 Sequência", "${c.streak} dia(s) com registro")
-            kv("Nível", "${c.xp.level} (${c.xp.totalXp} XP)", C.ai)
-            bar(c.xp.xpIntoLevel.toDouble() / (c.xp.xpIntoLevel + c.xp.xpForNext), C.ai, bottom = 4)
+        root.statTiles(
+            Triple("${c.weekDone}/${c.weekPlanned}", "treinos na semana", C.accent),
+            Triple("${c.streak}", if (c.streak == 1) "dia seguido" else "dias seguidos", C.warning),
+            Triple(c.last4WeeksPct?.let { "$it%" } ?: "—", "nas últimas 4 semanas", C.success),
+        )
+        root.segmented(listOf(0 to "Treinos", 1 to "Força", 2 to "Corpo"), view, bottom = 14) { view = it; main.refreshTop(this) }
+        when (view) {
+            0 -> trainingTab(root)
+            1 -> strengthTab(root)
+            else -> bodySection(root)
         }
+    }
 
-        root.h2("Calendário")
+    private fun trainingTab(root: LinearLayout) {
         root.card {
             add(TrainingCalendar(context, fit.calendar()), bottom = 6)
-            muted("Últimas 17 semanas · quanto mais forte a cor, mais séries no dia.", 12f)
-            buttonRow(
-                Triple("📊 Relatório do mês", Btn.SECONDARY) { push(MonthReportScreen(java.time.YearMonth.from(fit.clock.now()))) },
-                Triple("🗂 Exercícios", Btn.SECONDARY) { push(AllExercisesScreen()) },
-                bottom = 2,
-            )
+            muted("Últimas 17 semanas · cor mais forte = mais séries no dia.", 12f)
         }
+        root.buttonRow(
+            Triple("📊 Relatório do mês", Btn.SECONDARY) { push(MonthReportScreen(java.time.YearMonth.from(fit.clock.now()))) },
+            Triple("🗂 Exercícios", Btn.SECONDARY) { push(AllExercisesScreen()) },
+        )
 
         val volume = fit.volumeWeek()
         if (volume.isNotEmpty()) {
-            root.h2("Volume da semana")
-            root.muted("Séries feitas vs planejadas por músculo (indiretas contam 0,5).", 13f)
+            root.section("Séries da semana por músculo")
             root.card {
                 volume.forEach { v ->
                     row(bottom = 2) {
@@ -56,65 +60,72 @@ class ProgressScreen : Screen() {
                     }
                     bar(if (v.plannedSets > 0) v.doneSets / v.plannedSets else 0.0, if (v.message != null && v.doneSets < v.expectedSoFar) C.warning else C.success, height = 6)
                 }
-                volume.mapNotNull { it.message }.forEach { explanation(it, 13f) }
+                muted("Séries feitas / planejadas (indiretas contam 0,5).", 12f)
             }
-        }
-
-        val trends = fit.trends()
-        if (trends.any { it.second.e1rmBySession.isNotEmpty() }) {
-            root.h2("Força (1RM estimado)")
-            root.card {
-                trends.filter { it.second.e1rmBySession.isNotEmpty() }.forEach { (ex, t) ->
-                    val icon = when (t.direction) { TrendDirection.IMPROVING -> "📈"; TrendDirection.DECLINING -> "📉"; TrendDirection.STABLE -> "➡️"; else -> "·" }
-                    row(bottom = 6) {
-                        val name = text("$icon ${ex.name}", 14f, bottom = 0)
-                        name.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        text("~${Fmt.kg(t.e1rmBySession.last().second)}", 14f, C.muted, bottom = 0)
-                        setOnClickListener { push(ExerciseHistoryScreen(ex, t)) }
-                        isClickable = true
-                    }
-                }
-                val d = fit.deloadAdvice()
-                divider()
-                explanation(d.explanation, 13f)
-            }
+            val notes = volume.mapNotNull { it.message }
+            if (notes.isNotEmpty()) root.collapsible("Avisos do volume", "${notes.size} ${if (notes.size == 1) "aviso" else "avisos"}") { notes.forEach { explanation(it, 13f) } }
         }
 
         val prs = fit.records()
-        root.h2("Recordes pessoais")
-        root.card {
-            if (prs.isEmpty()) muted("Seus recordes aparecem aqui depois do segundo treino de cada exercício.")
+        root.section("Recordes pessoais")
+        if (prs.isEmpty()) root.card { muted("Seus recordes aparecem aqui depois do segundo treino de cada exercício.") }
+        else root.listCard {
             // Registros de versões antigas foram gravados com "NOVO PR".
-            prs.take(10).forEach { kv(Dates.short(it.date), it.description.removePrefix("🏆 NOVO RECORDE — ").removePrefix("🏆 NOVO PR — ")) }
+            prs.take(10).forEachIndexed { i, r ->
+                if (i > 0) hairline(52)
+                listRow(r.description.removePrefix("🏆 NOVO RECORDE — ").removePrefix("🏆 NOVO PR — "), Dates.short(r.date),
+                    leading = { addView(context.circle("🏆", tint(C.warning, 50), C.text, 38, 16f)) }, padV = 8)
+            }
         }
+    }
 
-        bodySection(root)
-        root.button("📸 Fotos de progresso", Btn.SECONDARY) { push(PhotosScreen()) }
-
-        val readiness = fit.repo.readiness(7)
-        if (readiness.isNotEmpty()) {
-            root.h2("Prontidão recente")
-            root.card { readiness.forEach { kv(Dates.short(it.at.toLocalDate()), "Índice de recuperação ${it.score}") } }
+    private fun strengthTab(root: LinearLayout) {
+        val trends = fit.trends().filter { it.second.e1rmBySession.isNotEmpty() }
+        if (trends.isEmpty()) {
+            root.card { muted("A força aparece aqui depois dos primeiros treinos registrados: o app estima sua carga máxima (1RM) a partir das séries.") }
+            return
         }
+        root.muted("1RM estimado de cada exercício. Toque para ver o histórico.", 13f)
+        root.listCard {
+            trends.forEachIndexed { i, (ex, t) ->
+                if (i > 0) hairline(62)
+                val (icon, color) = when (t.direction) {
+                    TrendDirection.IMPROVING -> "↗" to C.success
+                    TrendDirection.DECLINING -> "↘" to C.danger
+                    TrendDirection.STABLE -> "→" to C.muted
+                    else -> "·" to C.muted
+                }
+                exerciseRow(this, ex, detail = t.direction.label, thumbDp = 46, trailing = {
+                    trailingText("~${Fmt.kg(t.e1rmBySession.last().second)}", C.text, 14f, bold = true)
+                    trailingText("  $icon", color, 18f, bold = true)
+                }) { push(ExerciseHistoryScreen(ex, t)) }
+            }
+        }
+        root.card { explanation(fit.deloadAdvice().explanation, 13f) }
     }
 
     private fun bodySection(root: LinearLayout) {
         val b = fit.body()
-        root.h2("Corpo")
-        root.card {
-            b.latest?.weightKg?.let { kv("Peso", "${Fmt.num(it)} kg") }
-            b.waists.lastOrNull()?.let { kv("Cintura", "${Fmt.num(it.second)} cm") }
-            b.bmi?.let { kv("IMC", "${Fmt.fixed(it.value, 1)} · ${it.label}") }
-            b.waistToHeight?.let { kv("Cintura/altura", "${Fmt.fixed(it.value, 2)} · ${it.label}") }
-            if (b.weights.size >= 2) {
+        val tiles = listOfNotNull(
+            b.latest?.weightKg?.let { Triple("${Fmt.num(it)} kg", "peso", C.text) },
+            b.waists.lastOrNull()?.let { Triple("${Fmt.num(it.second)} cm", "cintura", C.text) },
+            b.bmi?.let { Triple(Fmt.fixed(it.value, 1), "IMC · ${it.label}", C.text) },
+        )
+        if (tiles.isNotEmpty()) root.statTiles(*tiles.toTypedArray())
+        root.button("＋  Registrar peso / cintura") { push(BodyLogScreen()) }
+        if (b.weights.size >= 2) {
+            root.card {
                 label("Peso (pontos) e média móvel (linha azul)")
                 add(LineChart(context, b.weights.map { Dates.short(it.date) }, b.weights.map { it.kg }, b.trend.movingAverage.map { it.second }), bottom = 8)
+                b.trend.messages.forEach { explanation(it, 13f) }
             }
-            b.trend.messages.forEach { explanation(it, 13f) }
+        } else if (tiles.isEmpty()) root.card { muted("Registre o peso de vez em quando para ver a tendência aqui. A cintura ajuda a ver o que a balança não mostra.") }
+        if (b.bmi != null || b.waistToHeight != null) root.collapsible("O que esses números dizem") {
+            b.waistToHeight?.let { kv("Cintura/altura", "${Fmt.fixed(it.value, 2)} · ${it.label}") }
             b.bmi?.let { explanation(it.explanation, 12f) }
             b.waistToHeight?.let { explanation(it.explanation, 12f) }
-            button("Registrar peso / cintura", Btn.SECONDARY) { push(BodyLogScreen()) }
         }
+        root.menuGroup { menuItem("📸", "Fotos de progresso", "Ficam só neste aparelho") { push(PhotosScreen()) } }
     }
 }
 
@@ -226,5 +237,5 @@ class PhotosScreen : Screen() {
     } catch (e: Exception) { null }
 }
 
-/** Helper: 1RM estimado (usado em Ferramentas). */
+/** Helper: 1RM estimado de uma série. */
 fun e1rmLine(load: Double, reps: Int, rir: Int?): OneRepMax.Estimate = OneRepMax.estimate(load, reps, rir)

@@ -156,29 +156,26 @@ class RemindersUiTest {
     private fun Notification.text(): String = extras.getCharSequence(Notification.EXTRA_TEXT).toString()
     private fun Notification.title(): String = extras.getCharSequence(Notification.EXTRA_TITLE).toString()
 
-    @Test fun `ligar lembrete de agua pede permissao e agenda o alarme`() {
+    @Test fun `ligar lembrete do treino pede permissao e agenda o alarme`() {
         activity.switchTab(Tab.MORE)
         tap("Lembretes")
         assertTrue(activity.current is NotificationsScreen)
         assertTrue("sem lembretes ligados não há alarme", alarms.scheduledAlarms.isEmpty())
+        assertHidden("Água")
 
-        tap("💧 Água")
-        assertFalse("só liga depois da permissão", Reminders.settings(fit).waterEnabled)
+        tap("🏋️ Treino do dia")
+        assertFalse("só liga depois da permissão", Reminders.settings(fit).workoutEnabled)
         answerPermission(granted = true)
 
-        assertTrue(Reminders.settings(fit).waterEnabled)
+        assertTrue(Reminders.settings(fit).workoutEnabled)
         val alarm = onlyAlarm()
-        assertArmed(MONDAY.atTime(10, 0))
+        assertArmed(MONDAY.atTime(18, 0))
         assertEquals(AlarmManager.RTC_WAKEUP, alarm.type)
         assertTrue("setAndAllowWhileIdle (inexato, dispara em soneca)", alarm.allowWhileIdle)
-        assertShows("Próximo horário: hoje às 10:00")
 
-        // Intervalo de 3 h → próximo às 11h. Desligar cancela o alarme.
-        tap("3 h")
-        assertEquals(3, Reminders.settings(fit).waterEveryHours)
-        assertArmed(MONDAY.atTime(11, 0))
-        tap("💧 Água")
-        assertFalse(Reminders.settings(fit).waterEnabled)
+        // Desligar cancela o alarme.
+        tap("🏋️ Treino do dia")
+        assertFalse(Reminders.settings(fit).workoutEnabled)
         assertTrue(alarms.scheduledAlarms.isEmpty())
     }
 
@@ -211,50 +208,36 @@ class RemindersUiTest {
         assertArmed(MONDAY.atTime(12, 0))
     }
 
-    @Test fun `disparo do alarme posta a notificacao e agenda o proximo`() {
+    @Test fun `disparo do alarme posta a notificacao no canal e abre o app`() {
         grant()
-        Reminders.save(fit, ReminderSettings(waterEnabled = true, waterEveryHours = 2))
-        now = MONDAY.atTime(13, 0)
-        fit.addWater(250)
-        now = MONDAY.atTime(13, 30)
+        Reminders.save(fit, ReminderSettings(workoutEnabled = true, workoutHour = 18))
         ReminderScheduler.schedule(app, fit)
-        val alarm = onlyAlarm()
-        assertArmed(MONDAY.atTime(14, 0))
+        assertArmed(MONDAY.atTime(18, 0))
 
-        now = MONDAY.atTime(14, 3) // alarme inexato: chega uns minutos depois
-        val target = fit.water()!!.target.totalMl
-        ReminderReceiver().onReceive(app, shadowOf(alarm.operation).savedIntent)
+        now = MONDAY.atTime(18, 3) // alarme inexato: chega uns minutos depois
+        fire(MONDAY.atTime(18, 0))
 
-        val posted = notifications.allNotifications
-        assertEquals(1, posted.size)
-        val n = posted[0]
-        assertEquals("Água", n.title())
-        assertTrue(n.text(), n.text().startsWith("💧 250 de ${Fmt.int(target)} ml até agora. "))
+        val n = notifications.allNotifications.single()
+        assertEquals("Treino de hoje", n.title())
         assertEquals(Notifier.CHANNEL_ID, Notification::class.java.getMethod("getChannelId").invoke(n))
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         assertNotNull("canal criado", NotificationManager::class.java.getMethod("getNotificationChannel", String::class.java).invoke(nm, Notifier.CHANNEL_ID))
         val open = shadowOf(n.contentIntent).savedIntent
         assertEquals(MainActivity::class.java.name, open.component!!.className)
-        // Próximo: 16h.
-        assertArmed(MONDAY.atTime(16, 0))
+        // Próximo: terça 18h.
+        assertArmed(MONDAY.plusDays(1).atTime(18, 0))
     }
 
-    @Test fun `meta batida ou fora da janela nao notifica mas continua agendando`() {
+    @Test fun `lembrete de agua salvo por versao antiga nao agenda nem notifica`() {
         grant()
         Reminders.save(fit, ReminderSettings(waterEnabled = true, waterEveryHours = 2))
-        val intent = Intent(app, ReminderReceiver::class.java).setAction(ReminderScheduler.ACTION_REMINDER)
-
-        now = MONDAY.atTime(20, 0).plusHours(2).plusMinutes(30) // 22h30: alarme das 20h muito atrasado e fora da janela
-        ReminderReceiver().onReceive(app, Intent(intent).putExtra(ReminderScheduler.EXTRA_SLOT, MONDAY.atTime(20, 0).toString()))
+        assertFalse(Reminders.settings(fit).anyEnabled)
+        ReminderScheduler.schedule(app, fit)
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        now = MONDAY.atTime(14, 3)
+        fire(MONDAY.atTime(14, 0))
         assertTrue(notifications.allNotifications.isEmpty())
-        assertArmed(MONDAY.plusDays(1).atTime(10, 0))
-
-        now = MONDAY.plusDays(1).atTime(9, 0)
-        repeat(20) { fit.addWater(250) }
-        now = MONDAY.plusDays(1).atTime(10, 0)
-        ReminderReceiver().onReceive(app, Intent(intent).putExtra(ReminderScheduler.EXTRA_SLOT, now.toString()))
-        assertTrue("meta batida: silêncio", notifications.allNotifications.isEmpty())
-        assertArmed(MONDAY.plusDays(1).atTime(12, 0))
+        assertTrue(alarms.scheduledAlarms.isEmpty())
     }
 
     @Test fun `lembrete do treino no dia de treino`() {
@@ -376,7 +359,7 @@ class RemindersUiTest {
     // Achado 2
     @Test fun `aviso de permissao negada some quando a permissao e liberada depois`() {
         activity.push(NotificationsScreen()); idle()
-        tap("💧 Água")
+        tap("🏋️ Treino do dia")
         answerPermission(granted = false)
         assertShows("Sem permissão, sem lembretes")
         // Configurações do Android › permitir › voltar.
@@ -384,20 +367,19 @@ class RemindersUiTest {
         leaveAndComeBack()
         assertTrue(activity.current is NotificationsScreen)
         assertHidden("Sem permissão")
-        tap("💧 Água")
-        assertTrue(Reminders.settings(fit).waterEnabled)
-        assertShows("💧 Água")
+        tap("🏋️ Treino do dia")
+        assertTrue(Reminders.settings(fit).workoutEnabled)
         assertHidden("Sem permissão")
         assertHidden("continuam desligados")
     }
 
     @Test fun `aviso negado some no proximo toque mesmo sem sair do app`() {
         activity.push(NotificationsScreen()); idle()
-        tap("💧 Água")
+        tap("🏋️ Treino do dia")
         answerPermission(granted = false)
         grant() // liberada por fora, sem passar pelo onRestart
-        tap("💧 Água")
-        assertTrue(Reminders.settings(fit).waterEnabled)
+        tap("🏋️ Treino do dia")
+        assertTrue(Reminders.settings(fit).workoutEnabled)
         assertHidden("Sem permissão")
     }
 
@@ -406,7 +388,7 @@ class RemindersUiTest {
         shadowOf(nm).setNotificationsEnabled(false)
         try {
             activity.push(NotificationsScreen()); idle()
-            tap("💧 Água")
+            tap("🏋️ Treino do dia")
             assertShows("Notificações bloqueadas no Android")
             shadowOf(nm).setNotificationsEnabled(true)
             leaveAndComeBack()
@@ -419,7 +401,7 @@ class RemindersUiTest {
     // Achado 3
     @Test fun `categoria lembretes desligada mostra o aviso e o teste nao diz enviado`() {
         grant()
-        Reminders.save(fit, ReminderSettings(waterEnabled = true))
+        Reminders.save(fit, ReminderSettings(workoutEnabled = true, workoutHour = 18))
         blockChannel()
         assertTrue(Notifier.channelBlocked(app))
         assertFalse(Notifier.canPost(app))
@@ -435,10 +417,10 @@ class RemindersUiTest {
         assertEquals("android.settings.CHANNEL_NOTIFICATION_SETTINGS", opened.action)
         assertEquals(Notifier.CHANNEL_ID, opened.getStringExtra("android.provider.extra.CHANNEL_ID"))
         // Disparo do alarme com a categoria desligada: nada é postado (e a corrente continua).
-        now = MONDAY.atTime(10, 5)
-        fire(MONDAY.atTime(10, 0))
+        now = MONDAY.atTime(18, 5)
+        fire(MONDAY.atTime(18, 0))
         assertTrue(notifications.allNotifications.isEmpty())
-        assertArmed(MONDAY.atTime(12, 0))
+        assertArmed(MONDAY.plusDays(1).atTime(18, 0))
     }
 
     // Achado 6
@@ -482,39 +464,19 @@ class RemindersUiTest {
 
     @Test fun `lembrete de ontem sai no proximo disparo ou ao abrir o app`() {
         grant()
-        Reminders.save(fit, ReminderSettings(workoutEnabled = true, workoutHour = 18, waterEnabled = true))
+        Reminders.save(fit, ReminderSettings(workoutEnabled = true, workoutHour = 18, motivationEnabled = true))
         now = MONDAY.atTime(18, 0)
         fire(MONDAY.atTime(18, 0))
         assertNotNull(notifications.getNotification(ReminderKind.WORKOUT.notificationId))
-        // Terça (descanso), 10h: o aviso de água de terça chega; o "Hoje tem…" de segunda sai.
-        now = MONDAY.plusDays(1).atTime(10, 1)
-        fire(MONDAY.plusDays(1).atTime(10, 0))
-        assertNull(notifications.getNotification(ReminderKind.WORKOUT.notificationId))
-        val water = notifications.getNotification(ReminderKind.WATER.notificationId)
-        assertNotNull(water)
-        // Quarta: ao abrir o app, o de terça também sai.
+        // Quarta: ao abrir o app, o de segunda sai.
         now = MONDAY.plusDays(2).atTime(8, 0)
         leaveAndComeBack()
         assertTrue(notifications.allNotifications.isEmpty())
     }
 
-    @Test fun `agua em dia pelo app tira o aviso de agua ao sair`() {
-        grant()
-        Reminders.save(fit, ReminderSettings(waterEnabled = true, waterEveryHours = 2))
-        now = MONDAY.atTime(14, 3)
-        fire(MONDAY.atTime(14, 0))
-        assertNotNull(notifications.getNotification(ReminderKind.WATER.notificationId))
-        // Copos registrados no app até ficar no ritmo esperado para a hora.
-        val target = fit.water()!!.target.totalMl
-        val expected = ReminderPlanner.expectedWaterMl(Reminders.settings(fit), target, now.toLocalTime())
-        while (fit.water()!!.progress.consumedMl < expected) fit.addWater(250)
-        leaveAndComeBack()
-        assertNull(notifications.getNotification(ReminderKind.WATER.notificationId))
-    }
-
     @Test fun `apagar todos os dados cancela o alarme e tira os lembretes da barra`() {
         grant()
-        Reminders.save(fit, ReminderSettings(waterEnabled = true, workoutEnabled = true))
+        Reminders.save(fit, ReminderSettings(workoutEnabled = true))
         now = MONDAY.atTime(18, 1)
         fire(MONDAY.atTime(18, 0))
         assertFalse(notifications.allNotifications.isEmpty())
@@ -532,31 +494,31 @@ class RemindersUiTest {
     }
 
     // Extra 1: convite visível e opcional na tela Hoje.
-    @Test fun `convite na tela hoje liga agua e treino so depois da permissao`() {
+    @Test fun `convite na tela hoje liga o treino so depois da permissao`() {
         assertTrue(activity.current is HomeScreen)
-        assertShows("Quer lembretes de água e do treino?")
+        assertShows("Quer um lembrete do treino?")
         assertFalse("mostrar o convite não liga nada", Reminders.settings(fit).anyEnabled)
         assertTrue(alarms.scheduledAlarms.isEmpty())
         exactChip("Ligar")
         assertFalse("só liga depois da permissão", Reminders.settings(fit).anyEnabled)
         answerPermission(granted = true)
         val s = Reminders.settings(fit)
-        assertTrue(s.waterEnabled && s.workoutEnabled)
-        assertFalse(s.motivationEnabled)
-        assertArmed(MONDAY.atTime(10, 0))
-        assertHidden("Quer lembretes")
-        assertTrue(ShadowToast.getTextOfLatestToast().startsWith("Lembretes de água e do treino ligados"))
+        assertTrue(s.workoutEnabled)
+        assertFalse(s.waterEnabled || s.motivationEnabled)
+        assertArmed(MONDAY.atTime(18, 0))
+        assertHidden("Quer um lembrete")
+        assertTrue(ShadowToast.getTextOfLatestToast().startsWith("Lembrete do treino ligado"))
     }
 
     @Test fun `convite agora nao guarda a resposta e nao liga nada`() {
-        assertShows("Quer lembretes de água e do treino?")
+        assertShows("Quer um lembrete do treino?")
         exactChip("Agora não")
         assertNull("nem pede a permissão", shadowOf(activity).lastRequestedPermission)
         assertFalse(Reminders.settings(fit).anyEnabled)
         assertTrue(alarms.scheduledAlarms.isEmpty())
-        assertHidden("Quer lembretes")
+        assertHidden("Quer um lembrete")
         activity.switchTab(Tab.MORE); activity.switchTab(Tab.HOME); idle()
-        assertHidden("Quer lembretes")
+        assertHidden("Quer um lembrete")
     }
 
     @Test fun `convite com permissao negada nao liga nada`() {
@@ -564,7 +526,7 @@ class RemindersUiTest {
         answerPermission(granted = false)
         assertFalse(Reminders.settings(fit).anyEnabled)
         assertTrue(alarms.scheduledAlarms.isEmpty())
-        assertHidden("Quer lembretes")
+        assertHidden("Quer um lembrete")
         assertTrue(ShadowToast.getTextOfLatestToast().contains("Mais › Lembretes"))
     }
 
@@ -573,7 +535,7 @@ class RemindersUiTest {
         shadowOf(nm).setNotificationsEnabled(false)
         try {
             exactChip("Ligar")
-            assertTrue(Reminders.settings(fit).waterEnabled)
+            assertTrue(Reminders.settings(fit).workoutEnabled)
             assertTrue(activity.current is NotificationsScreen)
             assertShows("Notificações bloqueadas no Android")
         } finally {

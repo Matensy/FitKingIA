@@ -20,14 +20,16 @@ import com.fitkingia.core.explain.Provenance
 
 /** Paleta escura do app (contraste alto para usar na academia). */
 object C {
-    const val bg = 0xFF111418.toInt()
-    const val surface = 0xFF1B1F26.toInt()
-    const val surface2 = 0xFF252B34.toInt()
-    const val stroke = 0xFF313946.toInt()
+    const val bg = 0xFF0E1014.toInt()
+    const val surface = 0xFF181B21.toInt()
+    const val surface2 = 0xFF22262E.toInt()
+    const val stroke = 0xFF2C313B.toInt()
     const val accent = 0xFFFF6B2C.toInt()
+    /** Segunda cor do degradê do cartão principal (laranja → vermelho-alaranjado). */
+    const val accent2 = 0xFFE8432F.toInt()
     const val accentDark = 0xFF3A2216.toInt()
-    const val text = 0xFFF2F4F7.toInt()
-    const val muted = 0xFF9AA4B2.toInt()
+    const val text = 0xFFF5F6F8.toInt()
+    const val muted = 0xFF8D96A5.toInt()
     const val success = 0xFF3DDC97.toInt()
     const val warning = 0xFFFFB020.toInt()
     const val danger = 0xFFFF5A5F.toInt()
@@ -105,10 +107,10 @@ fun ViewGroup.card(
     // Cartão clicável encolhe levemente ao pressionar (Motion).
     val c = if (onClick != null) PressableLayout(context) else LinearLayout(context)
     c.orientation = LinearLayout.VERTICAL
-    val r = dp(16).toFloat()
+    val r = dp(20).toFloat()
     val bg = rounded(color, r, stroke, dp(1))
     c.background = if (onClick != null) ripple(bg, r) else bg
-    c.setPadding(dp(16), dp(14), dp(16), dp(10))
+    c.setPadding(dp(16), dp(16), dp(16), dp(12))
     if (onClick != null) { c.isClickable = true; c.setOnClickListener { Motion.noteTap(it); onClick() } }
     c.block()
     return add(c, bottom)
@@ -122,8 +124,8 @@ fun ViewGroup.button(label: String, style: Btn = Btn.PRIMARY, bottom: Int = 8, w
     b.gravity = Gravity.CENTER
     b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
     b.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-    b.setPadding(dp(16), dp(13), dp(16), dp(13))
-    val r = dp(14).toFloat()
+    b.setPadding(dp(16), dp(14), dp(16), dp(14))
+    val r = dp(26).toFloat()
     val (bgColor, fg, stroke) = when (style) {
         Btn.PRIMARY -> Triple(C.accent, C.onAccent, null)
         Btn.SECONDARY -> Triple(C.surface2, C.text, C.stroke)

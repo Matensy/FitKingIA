@@ -18,7 +18,7 @@ import java.time.DayOfWeek
 
 /**
  * Perfil (opcional), uma pergunta por página, respostas só por toque. Serve à triagem de segurança, às
- * metas de água e energia e aos lembretes; o treino continua sendo o da pessoa (o app não monta treino).
+ * avisos e aos lembretes; o treino continua sendo o da pessoa (o app não monta treino).
  * [startAt] abre direto numa pergunta; nesse caso "Próximo" volta ao resumo.
  */
 class QuestionnaireScreen(
@@ -159,7 +159,7 @@ class QuestionnaireScreen(
                 root.chips(SweatLevel.values().map { it to it.label }, { a.sweat == it }) { a.sweat = it; refresh() }
                 root.label("Treina em lugar quente?")
                 root.chips(listOf(false to "Não", true to "Sim"), { a.hot == it }) { a.hot = it; refresh() }
-                root.muted("Usado só para estimar sua meta diária de água.")
+                root.muted("Usado só pela linha de comando (CLI).")
             }
             Step.SUMMARY -> summary(root)
         }
@@ -213,7 +213,7 @@ class QuestionnaireScreen(
             bullets(listOf(
                 "Você responde tocando nas alternativas — nada para digitar.",
                 "O perfil é opcional. O treino continua sendo o seu (ou o do seu personal): o app segue o plano e ajuda a registrar, adaptar o dia e acompanhar.",
-                "Com o perfil, o app faz a triagem de segurança e calcula as metas de água e energia.",
+                "Com o perfil, o app faz a triagem de segurança e ajusta os avisos e lembretes.",
                 "Cada recomendação tem um botão \"Por que isso?\" com a regra e as fontes.",
                 "Funciona offline. Seus dados ficam só neste aparelho.",
             ))

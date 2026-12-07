@@ -235,8 +235,7 @@ class WeekUiTest {
         assertTrue(activity.current is WorkoutScreen)
         home() // “Sair e retomar depois”
         assertShows("Treino em andamento")
-        assertHides("Trocar o treino de hoje")
-        assertShows("conclua ou descarte antes o treino em andamento")
+        assertHides("Trocar treino")
         activity.push(DayScreen(day(WEDNESDAY))); idle()
         assertHides("Fazer este treino hoje")
         assertShows("conclua ou descarte antes o treino em andamento")

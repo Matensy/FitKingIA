@@ -85,7 +85,7 @@ class ExerciseFigureView(
     /** Nome lido pelo leitor de tela (o do exercício, quando houver). */
     description: String = motion.name,
     /** false = miniatura parada (catálogo): não recebe toque, o toque vai para o cartão em volta. */
-    private val interactive: Boolean = true,
+    val interactive: Boolean = true,
 ) : View(context) {
     private val drawer = AndroidFigureCanvas()
     private val bounds = FigurePainter.bounds(motion)

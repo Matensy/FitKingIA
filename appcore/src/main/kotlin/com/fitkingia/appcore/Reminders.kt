@@ -397,10 +397,10 @@ object ReminderPlanner {
                 "🏆 $n dias seguidos! Constância é o que traz resultado.",
                 "🏆 $n dias seguidos. Você está construindo um hábito de verdade!",
             ), ctx.now) else null
-            n >= 2 -> ReminderKind.MOTIVATION.title to "🔥 Sua sequência está em $n dias. Qualquer registro hoje mantém ela viva — até um copo d'água conta."
+            n >= 2 -> ReminderKind.MOTIVATION.title to "🔥 Sua sequência está em $n dias. Um treino ou qualquer registro hoje mantém ela viva."
             n == 1 -> ReminderKind.MOTIVATION.title to "🔥 Ontem você começou uma sequência. Um registro hoje já faz dela 2 dias!"
             else -> ReminderKind.MOTIVATION.title to pick(listOf(
-                "✨ Um passo pequeno hoje já conta: registre um copo d'água, uma refeição ou o treino.",
+                "✨ Um passo pequeno hoje já conta: registre o treino, o peso ou uma medida.",
                 "✨ Bora começar uma sequência nova? Um registro hoje já é o primeiro dia.",
             ), ctx.now)
         }
@@ -412,7 +412,8 @@ object ReminderPlanner {
 
 /** Liga os lembretes ao app: lê e grava as preferências e monta o retrato do momento a partir do [FitKing]. */
 object Reminders {
-    fun settings(fit: FitKing): ReminderSettings = ReminderSettings.load(fit.repo)
+    /** A água saiu do app na 0.5.0: o lembrete de água fica sempre desligado, mesmo que estivesse ligado antes. */
+    fun settings(fit: FitKing): ReminderSettings = ReminderSettings.load(fit.repo).copy(waterEnabled = false)
 
     fun save(fit: FitKing, s: ReminderSettings): Boolean = s.save(fit.repo)
 
@@ -470,11 +471,11 @@ object Reminders {
         fit.started() && fit.repo.pref(ReminderSettings.KEY_INVITE) == null && !settings(fit).anyEnabled && fit.program() != null
 
     /**
-     * "Ligar": água no ritmo da meta e o treino do dia, com os horários que já estavam salvos (padrão:
-     * 8h–21h, treino às 18h). Null se não há perfil onde guardar.
+     * "Ligar": o treino do dia, com os horários que já estavam salvos (padrão: 8h–21h, treino às 18h).
+     * Null se não há perfil onde guardar.
      */
     fun acceptInvite(fit: FitKing): ReminderSettings? {
-        val s = settings(fit).copy(waterEnabled = true, workoutEnabled = true)
+        val s = settings(fit).copy(workoutEnabled = true)
         if (!save(fit, s)) return null
         fit.repo.setPref(ReminderSettings.KEY_INVITE, "accepted")
         return settings(fit)

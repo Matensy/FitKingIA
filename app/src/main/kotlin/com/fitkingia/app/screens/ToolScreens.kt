@@ -4,9 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -14,8 +11,6 @@ import android.widget.LinearLayout
 import com.fitkingia.app.Screen
 import com.fitkingia.app.ui.*
 import com.fitkingia.appcore.CalendarDay
-import com.fitkingia.appcore.IntervalTimer
-import com.fitkingia.appcore.PeriodReport
 import com.fitkingia.appcore.WorkoutCsv
 import com.fitkingia.core.model.ExerciseId
 import com.fitkingia.core.model.Fmt
@@ -220,7 +215,7 @@ class DataScreen : Screen() {
                             mapping[n]?.let { text("→ ${fit.kb.exerciseOrNull(it)?.name}", 13f, C.success, bottom = 0) }
                         }
                         c.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        val b = button("Escolher", Btn.SECONDARY, bottom = 0) { push(ExercisePickerScreen("“$n”") { id -> mapping[n] = id }) }
+                        val b = button("Escolher", Btn.SECONDARY, bottom = 0) { push(ExercisePickerScreen("“$n”", onPick = { id -> mapping[n] = id })) }
                         b.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                     }
                 }
@@ -244,153 +239,5 @@ class DataScreen : Screen() {
         }
         root.button("Cancelar", Btn.GHOST) { parsed = null; main.refreshTop(this) }
         root.muted("Importar o mesmo arquivo de novo não duplica treinos. Recordes antigos não são recalculados.", 12f)
-    }
-}
-
-/** Cronômetro de intervalos: EMOM, Tabata, AMRAP e intervalos livres, com aviso sonoro nas trocas. */
-class IntervalTimerScreen : Screen() {
-    override val title = "Cronômetro de intervalos"
-    override val keepScreenOn get() = running
-    private var config = IntervalTimer.Config.default(IntervalTimer.Kind.TABATA)
-    private var running = false
-    private var paused = false
-    private var startedAt = 0L
-    private var pausedElapsed = 0L
-    private var lastPhase = -1
-    private var phases = IntervalTimer.phases(config)
-    private var big: android.widget.TextView? = null
-    private var sub: android.widget.TextView? = null
-    private val tick = Runnable { onTick() }
-    private var tone: ToneGenerator? = null
-
-    override fun build(root: LinearLayout) {
-        if (!running) setup(root) else live(root)
-    }
-
-    private fun setup(root: LinearLayout) {
-        root.chips(IntervalTimer.Kind.values().map { it to it.label }, { it == config.kind }) { config = IntervalTimer.Config.default(it); refresh() }
-        root.muted(config.kind.hint, 13f)
-        when (config.kind) {
-            IntervalTimer.Kind.AMRAP -> {
-                root.label("Tempo total")
-                root.stepper("${config.workSeconds / 60}", "min", steps = listOf(
-                    "−1" to { config = config.copy(workSeconds = (config.workSeconds - 60).coerceAtLeast(60)); refresh() },
-                    "+1" to { config = config.copy(workSeconds = (config.workSeconds + 60).coerceAtMost(90 * 60)); refresh() },
-                ))
-            }
-            IntervalTimer.Kind.EMOM -> {
-                root.label("Minutos")
-                root.stepper(config.rounds.toString(), "", steps = listOf(
-                    "−1" to { config = config.copy(rounds = (config.rounds - 1).coerceAtLeast(1)); refresh() },
-                    "+1" to { config = config.copy(rounds = (config.rounds + 1).coerceAtMost(60)); refresh() },
-                ))
-            }
-            else -> {
-                root.label("Rodadas")
-                root.stepper(config.rounds.toString(), "", steps = listOf(
-                    "−1" to { config = config.copy(rounds = (config.rounds - 1).coerceAtLeast(1)); refresh() },
-                    "+1" to { config = config.copy(rounds = (config.rounds + 1).coerceAtMost(50)); refresh() },
-                ))
-                root.label("Trabalho")
-                root.stepper("${config.workSeconds}", "s", steps = listOf(
-                    "−5" to { config = config.copy(workSeconds = (config.workSeconds - 5).coerceAtLeast(5)); refresh() },
-                    "+5" to { config = config.copy(workSeconds = (config.workSeconds + 5).coerceAtMost(600)); refresh() },
-                ))
-                root.label("Descanso")
-                root.stepper("${config.restSeconds}", "s", steps = listOf(
-                    "−5" to { config = config.copy(restSeconds = (config.restSeconds - 5).coerceAtLeast(0)); refresh() },
-                    "+5" to { config = config.copy(restSeconds = (config.restSeconds + 5).coerceAtMost(600)); refresh() },
-                ))
-            }
-        }
-        val total = IntervalTimer.totalSeconds(config)
-        root.muted("Total: ${Dates.mmss(total)} (com ${config.prepSeconds} s para se preparar)", 13f)
-        root.button("▶  Começar") { start() }
-    }
-
-    private fun live(root: LinearLayout) {
-        val s = IntervalTimer.stateAt(phases, elapsed())
-        val p = s.phase
-        root.card(color = if (p?.work == true) C.accentDark else C.surface, stroke = if (p?.work == true) C.accent else C.fact) {
-            text(p?.label ?: "Fim", 22f, bold = true, gravity = Gravity.CENTER, bottom = 2)
-            big = text(if (s.finished) "✓" else Dates.mmss(s.leftSeconds), 64f, bold = true, gravity = Gravity.CENTER, bottom = 0)
-            sub = text(subtitle(s), 14f, C.muted, gravity = Gravity.CENTER, bottom = 4)
-        }
-        if (s.finished) {
-            root.button("De novo") { start() }
-            root.button("Ajustar", Btn.SECONDARY) { stop(); refresh() }
-            return
-        }
-        root.buttonRow(
-            Triple(if (paused) "▶ Continuar" else "⏸ Pausar", Btn.PRIMARY) { togglePause() },
-            Triple("■ Parar", Btn.SECONDARY) { stop(); refresh() },
-        )
-    }
-
-    private fun subtitle(s: IntervalTimer.State): String {
-        val p = s.phase ?: return "Bom trabalho!"
-        val rounds = when (config.kind) { IntervalTimer.Kind.AMRAP -> null; else -> config.rounds }
-        return listOfNotNull(rounds?.takeIf { p.round > 0 }?.let { "Rodada ${p.round} de $it" }, "falta ${Dates.mmss(s.totalLeftSeconds)} no total",
-            if (paused) "pausado" else null).joinToString(" · ")
-    }
-
-    private fun elapsed(): Long = if (paused || !running) pausedElapsed else SystemClock.elapsedRealtime() - startedAt
-
-    private fun start() {
-        phases = IntervalTimer.phases(config)
-        running = true; paused = false; pausedElapsed = 0; lastPhase = 0
-        startedAt = SystemClock.elapsedRealtime()
-        main.refreshTop(this)
-        schedule()
-    }
-
-    private fun togglePause() {
-        if (paused) { startedAt = SystemClock.elapsedRealtime() - pausedElapsed; paused = false; schedule() }
-        else { pausedElapsed = elapsed(); paused = true; main.mainHandler.removeCallbacks(tick) }
-        refresh()
-    }
-
-    private fun stop() {
-        running = false; paused = false
-        main.mainHandler.removeCallbacks(tick)
-    }
-
-    private fun schedule() {
-        main.mainHandler.removeCallbacks(tick)
-        if (running && !paused) main.mainHandler.postDelayed(tick, 200)
-    }
-
-    private fun onTick() {
-        if (!running || paused) return
-        val s = IntervalTimer.stateAt(phases, elapsed())
-        if (s.index != lastPhase) {
-            lastPhase = s.index
-            beep(if (s.finished) 3 else 1)
-            if (main.current === this) refresh()
-            if (s.finished) { main.mainHandler.removeCallbacks(tick); return }
-        } else {
-            big?.text = Dates.mmss(s.leftSeconds)
-            sub?.text = subtitle(s)
-            if (s.leftSeconds in 1..3 && (elapsed() % 1000) < 200) beep(0)
-        }
-        schedule()
-    }
-
-    /** 0 = contagem (curto), 1 = troca de fase, 3 = fim. */
-    private fun beep(kind: Int) {
-        try {
-            val t = tone ?: ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80).also { tone = it }
-            t.startTone(if (kind == 0) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, if (kind == 3) 900 else if (kind == 1) 400 else 120)
-        } catch (_: Exception) {}
-    }
-
-    override fun onBack(): Boolean {
-        if (running) { stop(); refresh(); return true }
-        return false
-    }
-
-    override fun onLeave() {
-        stop()
-        tone?.release(); tone = null
     }
 }
